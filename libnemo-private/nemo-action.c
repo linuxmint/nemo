@@ -1197,6 +1197,22 @@ find_token_type (const gchar *str, TokenType *token_type)
     return NULL;
 }
 
+static gboolean
+parent_is_desktop (NemoFile *parent)
+{
+    gchar *name;
+    gboolean is_desktop;
+
+    if (parent == NULL)
+        return FALSE;
+
+    name = nemo_file_get_display_name (parent);
+    is_desktop = g_strcmp0 (name, "x-nemo-desktop") == 0;
+    g_free (name);
+
+    return is_desktop;
+}
+
 static gchar *
 get_path (NemoAction *action, NemoFile *file)
 {
@@ -1375,12 +1391,10 @@ default_parent_path:
             if (parent != NULL) {
                 gchar *path = get_path (action, parent);
                 if (path == NULL) {
-                    gchar *name = nemo_file_get_display_name (parent);
-                    if (g_strcmp0 (name, "x-nemo-desktop") == 0)
+                    if (parent_is_desktop (parent))
                         path = nemo_get_desktop_directory ();
                     else
                         path = g_strdup ("");
-                    g_free (name);
                 }
 
                 str = insert_quote (action, str);
@@ -1399,8 +1413,7 @@ default_parent_uri:
             ;
             if (parent != NULL) {
                 gchar *uri;
-                gchar *name = nemo_file_get_display_name (parent);
-                if (g_strcmp0 (name, "x-nemo-desktop") == 0) {
+                if (parent_is_desktop (parent)) {
                     gchar *real_desktop_path = nemo_get_desktop_directory ();
                     if (real_desktop_path) {
                         GFile *file;
@@ -1418,7 +1431,6 @@ default_parent_uri:
                 str = insert_quote (action, str);
                 str = score_append (action, str, uri);
                 str = insert_quote (action, str);
-                g_free (name);
                 g_free (uri);
             }
             break;
@@ -1437,12 +1449,10 @@ default_parent_display_name:
             ;
             if (parent != NULL) {
                 gchar *parent_display_name;
-                gchar *real_display_name = nemo_file_get_display_name (parent);
-                if (g_strcmp0 (real_display_name, "x-nemo-desktop") == 0)
+                if (parent_is_desktop (parent))
                     parent_display_name = g_strdup_printf (_("Desktop"));
                 else
                     parent_display_name = nemo_file_get_display_name (parent);
-                g_free (real_display_name);
                 str = insert_quote (action, str);
                 str = score_append (action, str, parent_display_name);
                 str = insert_quote (action, str);
@@ -1893,6 +1903,32 @@ check_allowed_done:
 
 
 static gboolean
+location_has_uri_scheme (NemoFile    *parent,
+                         GList       *selection,
+                         const gchar *scheme)
+{
+    GList *l;
+
+    if (parent == NULL)
+        return FALSE;
+
+    if (nemo_file_has_uri_scheme (parent, scheme))
+        return TRUE;
+
+    if (!parent_is_desktop (parent))
+        return FALSE;
+
+    // The desktop view mixes files from the real desktop folder with
+    // desktop links (Computer, Home, Trash, volumes) that are not.
+    for (l = selection; l != NULL; l = l->next) {
+        if (!nemo_file_has_uri_scheme (NEMO_FILE (l->data), scheme))
+            return FALSE;
+    }
+
+    return selection != NULL || g_strcmp0 (scheme, "file") == 0;
+}
+
+static gboolean
 get_visibility (NemoAction *action,
                 GList      *selection,
                 NemoFile   *parent,
@@ -1916,10 +1952,8 @@ get_visibility (NemoAction *action,
     if (!priv->gsettings_satisfied)
         return FALSE;
 
-    if (priv->uri_scheme != NULL) {
-        if (parent == NULL || !nemo_file_has_uri_scheme (parent, priv->uri_scheme)) {
-            return FALSE;
-        }
+    if (priv->uri_scheme != NULL && !location_has_uri_scheme (parent, selection, priv->uri_scheme)) {
+        return FALSE;
     }
 
     if (!check_is_allowed (action, parent, NULL,
@@ -2050,10 +2084,8 @@ get_visibility (NemoAction *action,
         for (j = 0; j < condition_count; j++) {
             condition = conditions[j];
             if (g_strcmp0 (condition, "desktop") == 0) {
-                gchar *name = nemo_file_get_display_name (parent);
-                if (g_strcmp0 (name, "x-nemo-desktop") != 0 && !(parent == NULL && priv->show_in_blank_desktop))
+                if (!parent_is_desktop (parent) && !(parent == NULL && priv->show_in_blank_desktop))
                     condition_type_show = FALSE;
-                g_free (name);
             } else if (g_strcmp0 (condition, "removable") == 0) {
                 gboolean is_removable = FALSE;
                 if (g_list_length (selection) > 0) {
