@@ -255,10 +255,13 @@ add_action_to_action_list (NemoActionManager *action_manager,
         return;
     }
 
-    g_signal_connect_swapped (action,
-                              "condition-changed",
-                              G_CALLBACK (on_action_condition_changed),
-                              action_manager);
+    /* The action can outlive us in NemoView - remove_ui() only unrefs its actions
+     * on an idle callback. */
+    g_signal_connect_object (action,
+                             "condition-changed",
+                             G_CALLBACK (on_action_condition_changed),
+                             action_manager,
+                             G_CONNECT_SWAPPED);
 
     priv->actions = g_list_append (priv->actions, action);
     g_hash_table_insert (priv->actions_by_uuid, action->uuid, action);
