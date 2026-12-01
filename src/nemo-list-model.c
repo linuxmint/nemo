@@ -736,7 +736,9 @@ nemo_list_model_file_entry_compare_func (gconstpointer a,
 	file_entry2 = (FileEntry *)b;
 
 	if (file_entry1->file != NULL && file_entry2->file != NULL) {
-		if (model->details->filter_active) {
+		gboolean filtering = model->details->filter_active;
+
+		if (filtering) {
 			gint match1 = nemo_list_model_get_filter_match (model, file_entry1->file);
 			gint match2 = nemo_list_model_get_filter_match (model, file_entry2->file);
 
@@ -746,10 +748,10 @@ nemo_list_model_file_entry_compare_func (gconstpointer a,
 		}
 
 		result = nemo_file_compare_for_sort_by_attribute_q (file_entry1->file, file_entry2->file,
-									model->details->sort_attribute,
+									filtering ? attribute_name_q : model->details->sort_attribute,
 									model->details->sort_directories_first,
 									model->details->sort_favorites_first,
-									(model->details->order == GTK_SORT_DESCENDING),
+									!filtering && (model->details->order == GTK_SORT_DESCENDING),
                                     model->details->view_dir);
 	} else if (file_entry1->file == NULL) {
 		return -1;
@@ -859,6 +861,10 @@ nemo_list_model_get_sort_column_id (GtkTreeSortable *sortable,
 	int id;
 
 	model = (NemoListModel *)sortable;
+
+	if (model->details->filter_active) {
+		return FALSE;
+	}
 
 	id = nemo_list_model_get_sort_column_id_from_attribute
 		(model, model->details->sort_attribute);
@@ -1735,11 +1741,18 @@ void
 nemo_list_model_set_filter_active (NemoListModel *model,
                                    gboolean       active)
 {
+	gboolean changed;
+
 	g_return_if_fail (NEMO_IS_LIST_MODEL (model));
 
+	changed = model->details->filter_active != active;
 	model->details->filter_active = active;
 
 	nemo_list_model_sort (model);
+
+	if (changed) {
+		gtk_tree_sortable_sort_column_changed (GTK_TREE_SORTABLE (model));
+	}
 }
 
 gboolean

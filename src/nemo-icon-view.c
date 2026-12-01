@@ -577,6 +577,10 @@ update_layout_menus (NemoIconView *view)
 	is_auto_layout = nemo_icon_view_using_auto_layout (view);
 	file = nemo_view_get_directory_as_file (NEMO_VIEW (view));
 
+	action = gtk_action_group_get_action (view->details->icon_action_group,
+					      NEMO_ACTION_ARRANGE_ITEMS);
+	gtk_action_set_sensitive (action, !nemo_view_get_filter_active (NEMO_VIEW (view)));
+
 	if (nemo_icon_view_supports_auto_layout (view)) {
 		/* Mark sort criterion. */
 		action_name = is_auto_layout ? view->details->sort->action : NEMO_ACTION_MANUAL_LAYOUT;
@@ -1772,9 +1776,10 @@ nemo_icon_view_compare_files (NemoIconView   *icon_view,
 {
 	NemoView *view = NEMO_VIEW (icon_view);
 	NemoIconContainer *container = nemo_icon_view_get_icon_container (icon_view);
+	gboolean filtering = container != NULL &&
+			     nemo_icon_container_get_filter_highlight (container) != NULL;
 
-	if (container != NULL &&
-	    nemo_icon_container_get_filter_highlight (container) != NULL) {
+	if (filtering) {
 		gint pos_a = nemo_view_get_filter_match (view, a);
 		gint pos_b = nemo_view_get_filter_match (view, b);
 
@@ -1784,11 +1789,12 @@ nemo_icon_view_compare_files (NemoIconView   *icon_view,
 	}
 
 	return nemo_file_compare_for_sort
-		(a, b, icon_view->details->sort->sort_type,
+		(a, b,
+		 filtering ? NEMO_FILE_SORT_BY_DISPLAY_NAME : icon_view->details->sort->sort_type,
 		 /* Use type-unsafe cast for performance */
 		 nemo_view_should_sort_directories_first ((NemoView *)icon_view),
 		 nemo_view_should_sort_favorites_first ((NemoView *)icon_view),
-		 icon_view->details->sort_reversed,
+		 !filtering && icon_view->details->sort_reversed,
          NULL);
 }
 
@@ -2378,6 +2384,8 @@ nemo_icon_view_update_filter_text (NemoView   *view,
     if (container != NULL) {
         nemo_icon_container_set_filter_highlight (container, filter_text);
     }
+
+    update_layout_menus (NEMO_ICON_VIEW (view));
 }
 
 static void

@@ -4594,9 +4594,24 @@ nemo_list_view_update_filter_text (NemoView   *view,
                                    const char *filter_text)
 {
     NemoListView *list_view = NEMO_LIST_VIEW (view);
+    NemoListModel *model = list_view->details->model;
+    gboolean active = filter_text != NULL && filter_text[0] != '\0';
+    gboolean was_active = nemo_list_model_get_filter_active (model);
+    GHashTableIter iter;
+    gpointer column;
 
-    nemo_list_model_set_filter_active (list_view->details->model,
-                                       filter_text != NULL && filter_text[0] != '\0');
+    g_signal_handlers_block_by_func (model, sort_column_changed_callback, view);
+    nemo_list_model_set_filter_active (model, active);
+    g_signal_handlers_unblock_by_func (model, sort_column_changed_callback, view);
+
+    if (active == was_active) {
+        return;
+    }
+
+    g_hash_table_iter_init (&iter, list_view->details->columns);
+    while (g_hash_table_iter_next (&iter, NULL, &column)) {
+        gtk_tree_view_column_set_clickable (column, !active);
+    }
 }
 
 static void
