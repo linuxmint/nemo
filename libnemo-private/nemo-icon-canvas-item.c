@@ -1399,20 +1399,38 @@ nemo_icon_canvas_item_draw (EelCanvasItem *item,
 #define ZERO_WIDTH_SPACE "\xE2\x80\x8B"
 
 
+static gboolean
+allows_break_after (const char *p)
+{
+    return *p == '_' || *p == '-' || (*p == '.' && !g_ascii_isdigit (*(p + 1)));
+}
+
+static guint
+zeroified_offset (const char *text, guint offset)
+{
+    guint result = offset;
+    guint i;
+
+    for (i = 0; i < offset; i++) {
+        if (allows_break_after (text + i)) {
+            result += strlen (ZERO_WIDTH_SPACE);
+        }
+    }
+
+    return result;
+}
+
 static void
 add_filter_highlight_attrs (PangoAttrList *attr_list,
-                            const char *zeroified_text,
+                            const char *text,
                             const char *filter_text)
 {
     PangoAttrList *match_attrs;
     PangoAttrIterator *iter;
 
-    /* Match against the zeroified text directly. The zero-width spaces
-     * are invisible to the user and fzy skips over them naturally as
-     * non-matching characters. The returned positions are byte offsets
-     * into the zeroified text, which is what the PangoLayout uses -
-     * no remapping needed. */
-    match_attrs = nemo_fzy_match_attrs (filter_text, zeroified_text);
+    /* Match the text the view ranks by, then shift the result onto the
+     * zeroified text the layout displays. */
+    match_attrs = nemo_fzy_match_attrs (filter_text, text);
     if (match_attrs == NULL) {
         return;
     }
@@ -1421,7 +1439,11 @@ add_filter_highlight_attrs (PangoAttrList *attr_list,
     do {
         PangoAttribute *a = pango_attr_iterator_get (iter, PANGO_ATTR_WEIGHT);
         if (a != NULL) {
-            pango_attr_list_change (attr_list, pango_attribute_copy (a));
+            PangoAttribute *shifted = pango_attribute_copy (a);
+
+            shifted->start_index = zeroified_offset (text, a->start_index);
+            shifted->end_index = zeroified_offset (text, a->end_index);
+            pango_attr_list_change (attr_list, shifted);
         }
     } while (pango_attr_iterator_next (iter));
 
@@ -1458,7 +1480,7 @@ create_label_layout (NemoIconCanvasItem *item,
 		for (p = text; *p != '\0'; p++) {
 			str = g_string_append_c (str, *p);
 
-			if (*p == '_' || *p == '-' || (*p == '.' && !g_ascii_isdigit(*(p+1)))) {
+			if (allows_break_after (p)) {
 				/* Ensure that we allow to break after '_' or '.' characters,
 				 * if they are not followed by a number */
 				str = g_string_append (str, ZERO_WIDTH_SPACE);
@@ -1486,7 +1508,7 @@ create_label_layout (NemoIconCanvasItem *item,
 
 	pango_attr_list_insert (attr_list, pango_attr_insert_hyphens_new (FALSE));
 
-	add_filter_highlight_attrs (attr_list, zeroified_text,
+	add_filter_highlight_attrs (attr_list, text,
 	                            nemo_icon_container_get_filter_highlight (container));
 
 	pango_layout_set_attributes (layout, attr_list);
