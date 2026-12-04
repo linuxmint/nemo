@@ -38,6 +38,7 @@ void nemo_launch_application                 (GAppInfo                          
 						  GtkWindow                         *parent_window);
 void nemo_launch_application_by_uri          (GAppInfo                          *application,
 						  GList                             *uris,
+						  GList                             *recent_uris,
 						  GtkWindow                         *parent_window);
 void nemo_launch_application_for_mount       (GAppInfo                          *app_info,
 						  GMount                            *mount,

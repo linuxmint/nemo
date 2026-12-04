@@ -1519,6 +1519,9 @@ launch_application (GAppInfo *application,
 	NemoFile *single_file;
 	char **sortable_image_viewers;
     gboolean accepts_uri_list;
+    GList *recent_uris;
+
+    recent_uris = g_list_copy (uris);
 
     accepts_uri_list = g_strstr_len (g_app_info_get_commandline (application), -1, "%F") ||
                        g_strstr_len (g_app_info_get_commandline (application), -1, "%U");
@@ -1539,9 +1542,12 @@ launch_application (GAppInfo *application,
 		g_strfreev (sortable_image_viewers);
 	}
 
-	nemo_launch_application_by_uri (application,
-					uris,
-					parameters->parent_window);
+    nemo_launch_application_by_uri (application,
+                                    uris,
+                                    recent_uris,
+                                    parameters->parent_window);
+
+    g_list_free (recent_uris);
 }
 
 static void

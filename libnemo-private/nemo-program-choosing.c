@@ -83,7 +83,7 @@ nemo_launch_application (GAppInfo *application,
 		uris = g_list_prepend (uris, nemo_file_get_activation_uri (l->data));
 	}
 	uris = g_list_reverse (uris);
-	nemo_launch_application_by_uri (application, uris,
+	nemo_launch_application_by_uri (application, uris, uris,
 					    parent_window);
 	g_list_free_full (uris, g_free);
 }
@@ -107,10 +107,19 @@ gather_pid_callback (GDesktopAppInfo *appinfo,
     g_child_watch_add(pid, dummy_child_watch, NULL);
 }
 
+/**
+ * nemo_launch_application_by_uri:
+ *
+ * @application: The application to be launched.
+ * @uris: The uris to pass as parameters to the application.
+ * @recent_uris: The uris to add to the recently used list, if the launch succeeds.
+ * @parent_window: A window to use as the parent for any error dialogs.
+ */
 void
-nemo_launch_application_by_uri (GAppInfo *application, 
-				    GList *uris,
-				    GtkWindow *parent_window)
+nemo_launch_application_by_uri (GAppInfo  *application,
+                                GList     *uris,
+                                GList     *recent_uris,
+                                GtkWindow *parent_window)
 {
 	char *uri;
 	GList *locations, *l;
@@ -177,7 +186,7 @@ nemo_launch_application_by_uri (GAppInfo *application,
     g_object_unref (launch_context);
 
 	if (result) {
-		for (l = uris; l != NULL; l = l->next) {
+		for (l = recent_uris; l != NULL; l = l->next) {
 			file = nemo_file_get_by_uri (l->data);
 			nemo_recent_add_file (file, application);
 			nemo_file_unref (file);
