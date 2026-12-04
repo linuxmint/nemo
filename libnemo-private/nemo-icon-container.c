@@ -1360,9 +1360,12 @@ rubberband_timeout_callback (gpointer data)
 	return TRUE;
 }
 
+static void stop_rubberbanding (NemoIconContainer *container, guint32 time);
+
 static void
 start_rubberbanding (NemoIconContainer *container,
-		     GdkEventButton *event)
+		     GdkEventButton *event,
+		     gboolean yield_to_gestures)
 {
 	AtkObject *accessible;
 	NemoIconContainerDetails *details;
@@ -1371,6 +1374,7 @@ start_rubberbanding (NemoIconContainer *container,
 	GList *p;
 	NemoIcon *icon;
 	GtkStyleContext *context;
+	GdkEventMask grab_mask;
 
 	details = container->details;
 	band_info = &details->rubberband_info;
@@ -1426,11 +1430,91 @@ start_rubberbanding (NemoIconContainer *container,
 			 container);
 	}
 
-	eel_canvas_item_grab (band_info->selection_rectangle,
-				(GDK_POINTER_MOTION_MASK
-				 | GDK_BUTTON_RELEASE_MASK
-				 | GDK_SCROLL_MASK),
-				NULL, event->time);
+	grab_mask = GDK_POINTER_MOTION_MASK | GDK_BUTTON_RELEASE_MASK | GDK_SCROLL_MASK;
+
+	/* Touch events let a second finger be seen while the grab is held. */
+	if (yield_to_gestures) {
+		grab_mask |= GDK_TOUCH_MASK;
+	}
+
+	if (eel_canvas_item_grab (band_info->selection_rectangle, grab_mask, NULL, event->time)
+	    == GDK_GRAB_ALREADY_GRABBED && yield_to_gestures) {
+		/* A gesture in the window manager got to the pointer first. */
+		stop_rubberbanding (container, event->time);
+	}
+}
+
+/* Touchegg starts a touchscreen gesture after 2% of the shorter side of the
+ * panel, a rubberband has to wait for longer than that. */
+#define TOUCH_RUBBERBAND_THRESHOLD_PERCENT 3
+#define TOUCH_RUBBERBAND_THRESHOLD_FALLBACK 30
+
+static void
+clear_pending_rubberband (NemoIconContainer *container)
+{
+    g_clear_pointer (&container->details->rubberband_info.pending_press, gdk_event_free);
+}
+
+/* On X11 the fingers of a touchscreen gesture also reach the desktop, where
+ * the first one would start a rubberband and take the pointer grab away from
+ * the gesture. */
+static gboolean
+desktop_yields_to_gestures (NemoIconContainer *container)
+{
+    return nemo_icon_container_get_is_desktop (container) && !eel_check_is_wayland ();
+}
+
+static gboolean
+rubberband_waits_for_motion (NemoIconContainer *container,
+                             GdkEventButton    *event)
+{
+    GdkDevice *source;
+
+    if (!desktop_yields_to_gestures (container)) {
+        return FALSE;
+    }
+
+    source = gdk_event_get_source_device ((GdkEvent *) event);
+
+    return source != NULL && gdk_device_get_source (source) == GDK_SOURCE_TOUCHSCREEN;
+}
+
+static gint
+get_touch_rubberband_threshold (GtkWidget *widget)
+{
+    GdkMonitor *monitor;
+    GdkRectangle geometry;
+    gint width_mm, height_mm;
+
+    monitor = gdk_display_get_monitor_at_window (gtk_widget_get_display (widget),
+                                                 gtk_widget_get_window (widget));
+    width_mm = gdk_monitor_get_width_mm (monitor);
+    height_mm = gdk_monitor_get_height_mm (monitor);
+
+    if (width_mm <= 0 || height_mm <= 0) {
+        return TOUCH_RUBBERBAND_THRESHOLD_FALLBACK;
+    }
+
+    gdk_monitor_get_geometry (monitor, &geometry);
+
+    return MIN (width_mm, height_mm) * TOUCH_RUBBERBAND_THRESHOLD_PERCENT * geometry.width /
+           (100 * width_mm);
+}
+
+static void
+start_pending_rubberband (NemoIconContainer *container,
+                          GdkEventMotion    *event)
+{
+    GdkEventButton *press = (GdkEventButton *) container->details->rubberband_info.pending_press;
+    gint threshold = get_touch_rubberband_threshold (GTK_WIDGET (container));
+
+    if (ABS (event->x - press->x) <= threshold && ABS (event->y - press->y) <= threshold) {
+        return;
+    }
+
+    press->time = event->time;
+    start_rubberbanding (container, press, TRUE);
+    clear_pending_rubberband (container);
 }
 
 static void
@@ -2705,6 +2789,7 @@ destroy (GtkWidget *object)
 	container = NEMO_ICON_CONTAINER (object);
 
         nemo_icon_container_clear (container);
+        clear_pending_rubberband (container);
 
 	if (container->details->rubberband_info.timer_id != 0) {
 		g_source_remove (container->details->rubberband_info.timer_id);
@@ -2914,6 +2999,36 @@ get_prefered_height (GtkWidget *widget,
 	}
 }
 
+/* A second finger means the first one was the start of a gesture. */
+static void
+cancel_rubberband_for_extra_touch (NemoIconContainer *container,
+                                   GdkEventTouch     *event)
+{
+    if (!desktop_yields_to_gestures (container) ||
+        event->type != GDK_TOUCH_BEGIN ||
+        event->emulating_pointer) {
+        return;
+    }
+
+    clear_pending_rubberband (container);
+
+    if (container->details->rubberband_info.active) {
+        stop_rubberbanding (container, event->time);
+    }
+}
+
+/* Without a grab, a finger that isn't emulating the pointer only reaches a
+ * window that asks for touch events, which the toplevel does for us. */
+static gboolean
+toplevel_touch_event (GtkWidget         *toplevel,
+                      GdkEventTouch     *event,
+                      NemoIconContainer *container)
+{
+    cancel_rubberband_for_extra_touch (container, event);
+
+    return GDK_EVENT_PROPAGATE;
+}
+
 static void
 realize (GtkWidget *widget)
 {
@@ -2935,6 +3050,13 @@ realize (GtkWidget *widget)
 	g_signal_connect (vadj, "value_changed",
 			  G_CALLBACK (handle_vadjustment_changed), widget);
 
+	if (desktop_yields_to_gestures (NEMO_ICON_CONTAINER (widget))) {
+		GtkWidget *toplevel = gtk_widget_get_toplevel (widget);
+
+		gtk_widget_add_events (toplevel, GDK_TOUCH_MASK);
+		g_signal_connect (toplevel, "touch-event",
+		                  G_CALLBACK (toplevel_touch_event), widget);
+	}
 }
 
 static void
@@ -2943,6 +3065,9 @@ unrealize (GtkWidget *widget)
 	NemoIconContainer *container;
 
 	container = NEMO_ICON_CONTAINER (widget);
+
+	g_signal_handlers_disconnect_by_func (gtk_widget_get_toplevel (widget),
+	                                      toplevel_touch_event, container);
 
 	nemo_icon_dnd_fini (container);
 	remove_search_entry_timeout (container);
@@ -2988,6 +3113,7 @@ button_press_event (GtkWidget *widget,
 
 	container = NEMO_ICON_CONTAINER (widget);
         container->details->button_down_time = event->time;
+        clear_pending_rubberband (container);
 
         /* Forget about the old keyboard selection now that we've started mousing. */
         clear_keyboard_focus (container);
@@ -3046,7 +3172,11 @@ button_press_event (GtkWidget *widget,
 			}
 		}
 
-		start_rubberbanding (container, event);
+		if (rubberband_waits_for_motion (container, event)) {
+			container->details->rubberband_info.pending_press = gdk_event_copy ((GdkEvent *) event);
+		} else {
+			start_rubberbanding (container, event, FALSE);
+		}
 		return TRUE;
 	}
 
@@ -3479,6 +3609,8 @@ button_release_event (GtkWidget *widget,
 	container = NEMO_ICON_CONTAINER (widget);
 	details = container->details;
 
+	clear_pending_rubberband (container);
+
 	if (event->button == RUBBERBAND_BUTTON && details->rubberband_info.active) {
 		stop_rubberbanding (container, event->time);
         return GTK_WIDGET_CLASS (nemo_icon_container_parent_class)->button_release_event (widget, event);
@@ -3525,6 +3657,10 @@ motion_notify_event (GtkWidget *widget,
 
 	container = NEMO_ICON_CONTAINER (widget);
 	details = container->details;
+
+	if (details->rubberband_info.pending_press != NULL) {
+		start_pending_rubberband (container, event);
+	}
 
 	if (details->drag_button != 0) {
 		switch (details->drag_state) {
@@ -4406,6 +4542,17 @@ get_accessible (GtkWidget *widget)
 	return eel_accessibility_set_atk_object_return (widget, accessible);
 }
 
+/* The rubberband's grab asks for touch events, so a second finger shows up
+ * here while it is held. */
+static gboolean
+touch_event (GtkWidget     *widget,
+             GdkEventTouch *event)
+{
+    cancel_rubberband_for_extra_touch (NEMO_ICON_CONTAINER (widget), event);
+
+    return GDK_EVENT_PROPAGATE;
+}
+
 static void
 grab_notify_cb  (GtkWidget        *widget,
 		 gboolean          was_grabbed)
@@ -4413,6 +4560,10 @@ grab_notify_cb  (GtkWidget        *widget,
 	NemoIconContainer *container;
 
 	container = NEMO_ICON_CONTAINER (widget);
+
+	if (!was_grabbed) {
+		clear_pending_rubberband (container);
+	}
 
 	if (container->details->rubberband_info.active &&
 	    !was_grabbed) {
@@ -4872,6 +5023,7 @@ nemo_icon_container_class_init (NemoIconContainerClass *class)
 	widget_class->button_press_event = button_press_event;
 	widget_class->button_release_event = button_release_event;
 	widget_class->motion_notify_event = motion_notify_event;
+	widget_class->touch_event = touch_event;
 	widget_class->key_press_event = key_press_event;
 	widget_class->popup_menu = popup_menu;
 	widget_class->get_accessible = get_accessible;

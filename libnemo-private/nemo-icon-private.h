@@ -45,6 +45,9 @@ typedef struct {
 	int last_adj_x;
 	int last_adj_y;
 	gboolean active;
+
+    /* A touchscreen press that hasn't moved far enough to start a rubberband yet. */
+    GdkEvent *pending_press;
 } NemoIconRubberbandInfo;
 
 typedef enum {
