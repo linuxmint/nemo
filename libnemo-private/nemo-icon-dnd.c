@@ -1642,6 +1642,7 @@ drag_begin_callback (GtkWidget      *widget,
 	double x1, y1, x2, y2, winx, winy;
 	int x_offset, y_offset;
 	int start_x, start_y;
+    double scale_x, scale_y;
 
 	container = NEMO_ICON_CONTAINER (widget);
 
@@ -1661,7 +1662,8 @@ drag_begin_callback (GtkWidget      *widget,
         x_offset = start_x - winx;
         y_offset = start_y - winy;
 
-        cairo_surface_set_device_offset (surface, -x_offset, -y_offset);
+        cairo_surface_get_device_scale (surface, &scale_x, &scale_y);
+        cairo_surface_set_device_offset (surface, -x_offset * scale_x, -y_offset * scale_y);
         gtk_drag_set_icon_surface (context, surface);
         cairo_surface_destroy (surface);
 }
