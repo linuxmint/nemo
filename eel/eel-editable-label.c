@@ -2995,11 +2995,15 @@ activate_cb (GtkWidget *menuitem,
 static void
 append_action_signal (EelEditableLabel     *label,
 		      GtkWidget    *menu,
-		      const gchar  *stock_id,
+		      const gchar  *label_text,
+		      const gchar  *icon_name,
 		      const gchar  *signal,
                       gboolean      sensitive)
 {
-  GtkWidget *menuitem = gtk_image_menu_item_new_from_stock (stock_id, NULL);
+  GtkWidget *menuitem = gtk_image_menu_item_new_with_mnemonic (label_text);
+  GtkWidget *image = gtk_image_new_from_icon_name (icon_name, GTK_ICON_SIZE_MENU);
+
+  gtk_image_menu_item_set_image (GTK_IMAGE_MENU_ITEM (menuitem), image);
 
   g_object_set_data (G_OBJECT (menuitem), "gtk-signal", (char *)signal);
   g_signal_connect (menuitem, "activate",
@@ -3094,12 +3098,12 @@ popup_targets_received (GtkClipboard     *clipboard,
   
       clipboard_contains_text = gtk_selection_data_targets_include_text (data);
 
-      append_action_signal (label, label->popup_menu, GTK_STOCK_CUT, "cut_clipboard",
-			    have_selection);
-      append_action_signal (label, label->popup_menu, GTK_STOCK_COPY, "copy_clipboard",
-			    have_selection);
-      append_action_signal (label, label->popup_menu, GTK_STOCK_PASTE, "paste_clipboard",
-			    clipboard_contains_text);
+      append_action_signal (label, label->popup_menu, _("Cu_t"), "xsi-edit-cut-symbolic",
+			    "cut_clipboard", have_selection);
+      append_action_signal (label, label->popup_menu, _("_Copy"), "xsi-edit-copy-symbolic",
+			    "copy_clipboard", have_selection);
+      append_action_signal (label, label->popup_menu, _("_Paste"), "xsi-edit-paste-symbolic",
+			    "paste_clipboard", clipboard_contains_text);
   
       menuitem = gtk_menu_item_new_with_label (_("Select All"));
       g_signal_connect_object (menuitem, "activate",
