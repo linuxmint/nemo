@@ -1,3 +1,24 @@
+nemo (6.8.6) adrien; urgency=medium
+
+  [ Michael Webster ]
+  * nemo-window-slot.c: Don't focus background tabs when loading
+  * bug_report.yaml: Add session type question
+  * nemo-action.c: Fix action visibility on the desktop view
+  * actions: Fix a crash after closing a window or places sidebar
+  * filter: Disable sorting controls while the filter bar is active
+  * nemo-icon-canvas-item.c: Highlight the same match that was ranked
+  * mime-actions: Only add the opened image to recent files
+  * icon-container: Stop desktop rubberbanding interfering with touch gestures
+  * icon-dnd: Fix the drag icon hotspot on HiDPI
+  * icon-view-container: Snap to the nearest grid position
+  * eel-editable-label.c: Use symbolic icons for the editable's menu.
+
+  [ Mirilindo ]
+  * nemo-ui-utilities.c: Fix double free in nemo_make_action_uuid_for_path() (#3905)
+  * action-layout-editor: Fix actions-tree.md to match the current format (#3912)
+
+ -- Clement Lefebvre <root@linuxmint.com>  Mon, 07 Dec 2026 14:48:25 +0000
+
 nemo (6.8.5) adrien; urgency=medium
 
   [ Michael Webster ]
