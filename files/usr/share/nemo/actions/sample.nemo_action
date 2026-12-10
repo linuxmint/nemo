@@ -19,6 +19,7 @@ Active=false
 # %U - insert URI list of selection
 # %F - insert path list of selection
 # %P - insert path of parent (current) directory
+# %R - insert URI of parent (current) directory
 # %f or %N (deprecated) - insert display name of first selected file
 # %p - insert display name of parent directory
 # %D - insert device path of file (i.e. /dev/sdb1)
@@ -112,7 +113,7 @@ Extensions=any;
 
 # Run in terminal - set to true to execute the Exec line in a spawned terminal window.
 #
-# Generally if you use this you should not have Quotes defined, as that will be taken care
+# Generally if you use this you should not have Quote defined, as that will be taken care
 # of during converting the expanded command string into an arg vector.
 #
 # Optional - by default this is false
