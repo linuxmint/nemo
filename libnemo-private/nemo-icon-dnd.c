@@ -507,6 +507,26 @@ set_direct_save_uri (GtkWidget *widget, GdkDragContext *context, NemoDragInfo *d
 }
 
 /* FIXME bugzilla.gnome.org 47445: Needs to become a shared function */
+/* A drop is in progress only for the drag that was dropped. Its data can
+ * arrive later (e.g. XDS answering 'F' makes us request the raw data); until
+ * then, data received for any other drag (a new drag over the desktop, or one
+ * of our own icon drags) is drag-motion data and must not be handled as that
+ * drop: doing so calls gtk_drag_finish() on a drag that is still in progress.
+ */
+static gboolean
+drop_pending_for (NemoDragInfo   *drag_info,
+                  GdkDragContext *context)
+{
+	return drag_info->drop_occured && drag_info->drop_context == context;
+}
+
+static void
+forget_pending_drop (NemoDragInfo *drag_info)
+{
+	drag_info->drop_occured = FALSE;
+	g_clear_object (&drag_info->drop_context);
+}
+
 static void
 get_data_on_first_target_we_support (GtkWidget *widget, GdkDragContext *context, guint32 time, int x, int y)
 {
@@ -544,7 +564,7 @@ get_data_on_first_target_we_support (GtkWidget *widget, GdkDragContext *context,
 		/* Don't get_data for destructive ops */
 		if ((info == NEMO_ICON_DND_ROOTWINDOW_DROP ||
 		     info == NEMO_ICON_DND_XDNDDIRECTSAVE) &&
-		    !drag_info->drop_occured) {
+		    !drop_pending_for (drag_info, context)) {
 			/* We can't call get_data here, because that would
 			   make the source execute the rootwin action or the direct save */
 			drag_info->got_drop_data_type = TRUE;
@@ -1813,6 +1833,13 @@ drag_motion_callback (GtkWidget *widget,
 
     container = NEMO_ICON_CONTAINER (widget);
 
+	/* A new drag while an earlier drop never got its data: give up on that
+	 * drop, so its late data can't land in the middle of this drag. */
+	if (container->details->dnd_info->drag_info.drop_occured &&
+	    !drop_pending_for (&container->details->dnd_info->drag_info, context)) {
+		forget_pending_drop (&container->details->dnd_info->drag_info);
+	}
+
 	nemo_icon_container_ensure_drag_data (container, context, time);
 	nemo_icon_container_position_shadow (container, x, y);
 
@@ -1859,7 +1886,9 @@ drag_drop_callback (GtkWidget *widget,
 	   process the actions.
 	   make sure it is going to be called at least once.
 	*/
+	forget_pending_drop (&dnd_info->drag_info);
 	dnd_info->drag_info.drop_occured = TRUE;
+	dnd_info->drag_info.drop_context = g_object_ref (context);
 
 	get_data_on_first_target_we_support (widget, context, time, x, y);
 
@@ -1942,7 +1971,7 @@ drag_data_received_callback (GtkWidget *widget,
 	/* this is the second use case of this callback.
 	 * we have to do the actual work for the drop.
 	 */
-	if (drag_info->drop_occured) {
+	if (drop_pending_for (drag_info, context)) {
 
 		success = FALSE;
 		switch (info) {
@@ -2044,7 +2073,7 @@ drag_data_received_callback (GtkWidget *widget,
 		set_drop_target (NEMO_ICON_CONTAINER (widget), NULL);
 
 		/* reinitialise it for the next dnd */
-		drag_info->drop_occured = FALSE;
+		forget_pending_drop (drag_info);
 	}
 
 }

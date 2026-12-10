@@ -88,6 +88,9 @@ typedef struct {
 	/* has the drop occured ? */
 	gboolean drop_occured;
 
+	/* the drag the pending drop belongs to (a ref), see drop_occured */
+	GdkDragContext *drop_context;
+
 	/* whether or not need to clean up the previous dnd data */
 	gboolean need_to_destroy;
 
