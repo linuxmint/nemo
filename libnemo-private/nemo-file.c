@@ -1777,6 +1777,11 @@ nemo_file_operation_complete (NemoFileOperation *op, GFile *result_file, GError 
 	if (op->callback) {
 		(* op->callback) (op->file, result_file, error, op->callback_data);
 	}
+
+	if (error != NULL) {
+		g_clear_object (&op->undo_info);
+	}
+
 	nemo_file_operation_free (op);
 }
 
