@@ -293,6 +293,12 @@
       <summary>Default sort order</summary>
       <description>The default sort-order for items in the icon view. Possible values are "name", "size", "type" and "mtime".</description>
     </key>
+
+    <key name="path-selection-enabled" type="b">
+      <default>false</default>
+      <summary>Enable freeform path selection</summary>
+      <description>Select icons by pressing the right mouse button on an empty area and dragging a freeform path over them. Passing the path over an icon again toggles its selection.</description>
+    </key>
     <key name="default-sort-in-reverse-order" type="b">
       <default>false</default>
       <summary>Reverse sort order in new windows</summary>

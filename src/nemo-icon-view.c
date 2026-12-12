@@ -122,6 +122,14 @@ struct NemoIconViewDetails
 	gboolean is_desktop;
 	gboolean supports_keep_aligned;
 	gboolean supports_labels_beside_icons;
+/* --- Path Selection Variables --- */
+	gboolean path_selection_pending;
+	gboolean path_selection_active;
+	gdouble path_selection_start_x;
+	gdouble path_selection_start_y;
+	gdouble path_selection_last_x;
+	gdouble path_selection_last_y;
+	GArray *path_selection_points;
 };
 
 
@@ -2407,6 +2415,178 @@ icon_container_activate_filter_cb (NemoIconContainer *container,
     return nemo_view_activate_filter (NEMO_VIEW (icon_view), (GdkEventKey *) event);
 }
 
+/* --- Path Selection Logic --- */
+#define PS_DRAG_THRESHOLD_SQ 100.0
+
+static void
+ps_activate (NemoIconView *icon_view)
+{
+	struct NemoIconViewDetails *d = icon_view->details;
+	GdkPoint pt;
+
+	d->path_selection_pending = FALSE;
+	d->path_selection_active = TRUE;
+	d->path_selection_last_x = d->path_selection_start_x;
+	d->path_selection_last_y = d->path_selection_start_y;
+
+	g_array_set_size (d->path_selection_points, 0);
+	pt.x = (gint) d->path_selection_start_x;
+	pt.y = (gint) d->path_selection_start_y;
+	g_array_append_val (d->path_selection_points, pt);
+
+	nemo_icon_container_path_select_begin (get_icon_container (icon_view),
+					       d->path_selection_start_x,
+					       d->path_selection_start_y);
+	gtk_widget_queue_draw (GTK_WIDGET (d->icon_container));
+}
+
+static gboolean
+ps_motion_notify_cb (GtkWidget *widget, GdkEventMotion *event, gpointer user_data)
+{
+	NemoIconView *icon_view = NEMO_ICON_VIEW (user_data);
+	struct NemoIconViewDetails *d = icon_view->details;
+	GdkPoint pt;
+
+	if (d->path_selection_pending) {
+		gdouble dx = event->x - d->path_selection_start_x;
+		gdouble dy = event->y - d->path_selection_start_y;
+
+		if ((dx * dx + dy * dy) <= PS_DRAG_THRESHOLD_SQ) {
+			return GDK_EVENT_STOP;
+		}
+		ps_activate (icon_view);
+	}
+
+	if (!d->path_selection_active) {
+		return GDK_EVENT_PROPAGATE;
+	}
+
+	nemo_icon_container_path_select_move (get_icon_container (icon_view),
+					      d->path_selection_last_x,
+					      d->path_selection_last_y,
+					      event->x, event->y);
+	d->path_selection_last_x = event->x;
+	d->path_selection_last_y = event->y;
+
+	pt.x = (gint) event->x;
+	pt.y = (gint) event->y;
+	g_array_append_val (d->path_selection_points, pt);
+	gtk_widget_queue_draw (widget);
+
+	return GDK_EVENT_STOP;
+}
+
+static gboolean
+ps_button_release_cb (GtkWidget *widget, GdkEventButton *event, gpointer user_data)
+{
+NemoIconView *icon_view = NEMO_ICON_VIEW (user_data);
+struct NemoIconViewDetails *d = icon_view->details;
+
+if (event->button != 3) {
+return GDK_EVENT_PROPAGATE;
+}
+
+if (d->path_selection_pending) {
+/* Press and release without a drag: plain right-click on the background. */
+d->path_selection_pending = FALSE;
+nemo_view_pop_up_background_context_menu (NEMO_VIEW (icon_view), event);
+return GDK_EVENT_STOP;
+}
+
+if (d->path_selection_active) {
+d->path_selection_active = FALSE;
+nemo_icon_container_path_select_end (get_icon_container (icon_view));
+g_array_set_size (d->path_selection_points, 0);
+gtk_widget_queue_draw (widget);
+return GDK_EVENT_STOP;
+}
+
+return GDK_EVENT_PROPAGATE;
+}
+
+static gboolean
+ps_button_press_cb (GtkWidget *widget, GdkEventButton *event, gpointer user_data)
+{
+NemoIconView *icon_view = NEMO_ICON_VIEW (user_data);
+struct NemoIconViewDetails *d = icon_view->details;
+
+if (event->button != 3 || event->type != GDK_BUTTON_PRESS) {
+return GDK_EVENT_PROPAGATE;
+}
+
+	if (!g_settings_get_boolean (nemo_preferences,
+				     NEMO_PREFERENCES_PATH_SELECTION_ENABLED)) {
+		return GDK_EVENT_PROPAGATE;
+	}
+
+/* A right-click on an icon is left to Nemo: it selects the icon, shows
+ * its menu and keeps right-button drag and drop working. */
+if (nemo_icon_container_is_point_on_icon (get_icon_container (icon_view),
+  event->x, event->y)) {
+return GDK_EVENT_PROPAGATE;
+}
+
+d->path_selection_start_x = event->x;
+d->path_selection_start_y = event->y;
+d->path_selection_pending = TRUE;
+d->path_selection_active = FALSE;
+
+return GDK_EVENT_STOP;
+}
+
+static gboolean
+ps_draw_cb (GtkWidget *widget, cairo_t *cr, gpointer user_data)
+{
+	NemoIconView *icon_view = NEMO_ICON_VIEW (user_data);
+	GArray *points = icon_view->details->path_selection_points;
+	GtkStyleContext *context;
+	GtkAdjustment *hadj, *vadj;
+	GdkRGBA color;
+	guint i;
+
+	if (!icon_view->details->path_selection_active ||
+	    points == NULL || points->len < 2) {
+		return GDK_EVENT_PROPAGATE;
+	}
+
+	context = gtk_widget_get_style_context (widget);
+	hadj = gtk_scrollable_get_hadjustment (GTK_SCROLLABLE (widget));
+	vadj = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (widget));
+
+	cairo_save (cr);
+
+	if (gtk_style_context_lookup_color (context, "theme_selected_bg_color", &color)) {
+		cairo_set_source_rgba (cr, color.red, color.green, color.blue, 0.6);
+	} else {
+		cairo_set_source_rgba (cr, 0.5, 0.5, 0.5, 0.6);
+	}
+
+	cairo_set_line_width (cr, 4.0);
+	cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
+	cairo_set_line_join (cr, CAIRO_LINE_JOIN_ROUND);
+
+	/* The points are in canvas coordinates, but we draw in widget
+	 * coordinates, so undo the scroll offset. */
+	cairo_translate (cr,
+			 -gtk_adjustment_get_value (hadj),
+			 -gtk_adjustment_get_value (vadj));
+
+	for (i = 0; i < points->len; i++) {
+		GdkPoint *pt = &g_array_index (points, GdkPoint, i);
+
+		if (i == 0) {
+			cairo_move_to (cr, pt->x, pt->y);
+		} else {
+			cairo_line_to (cr, pt->x, pt->y);
+		}
+	}
+
+	cairo_stroke (cr);
+	cairo_restore (cr);
+
+	return GDK_EVENT_PROPAGATE;
+}
+
 static NemoIconContainer *
 create_icon_container (NemoIconView *icon_view)
 {
@@ -2488,6 +2668,11 @@ create_icon_container (NemoIconView *icon_view)
 
 	nemo_icon_view_update_click_mode (icon_view);
     nemo_icon_view_update_click_to_rename_mode (icon_view);
+	gtk_widget_add_events (GTK_WIDGET (icon_container), GDK_POINTER_MOTION_MASK | GDK_BUTTON_MOTION_MASK);
+	g_signal_connect_object (icon_container, "button_press_event", G_CALLBACK (ps_button_press_cb), icon_view, 0);
+	g_signal_connect_object (icon_container, "button_release_event", G_CALLBACK (ps_button_release_cb), icon_view, 0);
+	g_signal_connect_object (icon_container, "motion_notify_event", G_CALLBACK (ps_motion_notify_cb), icon_view, 0);
+	g_signal_connect_object (icon_container, "draw", G_CALLBACK (ps_draw_cb), icon_view, G_CONNECT_AFTER);
 
 	gtk_widget_show (GTK_WIDGET (icon_container));
 
@@ -2640,6 +2825,10 @@ nemo_icon_view_finalize (GObject *object)
 	NemoIconView *icon_view;
 
 	icon_view = NEMO_ICON_VIEW (object);
+	if (icon_view->details->path_selection_points) {
+		g_array_free (icon_view->details->path_selection_points, TRUE);
+		icon_view->details->path_selection_points = NULL;
+	}
 
 	g_free (icon_view->details);
 
@@ -2859,6 +3048,11 @@ nemo_icon_view_init (NemoIconView *icon_view)
 {
     icon_view->details = g_new0 (NemoIconViewDetails, 1);
     icon_view->details->sort = &sort_criteria[0];
+	icon_view->details->path_selection_pending = FALSE;
+	icon_view->details->path_selection_active = FALSE;
+	icon_view->details->path_selection_start_x = 0.0;
+	icon_view->details->path_selection_start_y = 0.0;
+	icon_view->details->path_selection_points = g_array_new (FALSE, FALSE, sizeof (GdkPoint));
 }
 
 static NemoView *

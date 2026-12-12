@@ -314,6 +314,20 @@ void			  nemo_icon_container_invert_selection				(NemoIconContainer  *view);
 void              nemo_icon_container_set_selection                 (NemoIconContainer  *view,
 									 GList                  *selection);
 GArray    *       nemo_icon_container_get_selected_icon_locations   (NemoIconContainer  *view);
+
+/* freeform path (brush) selection */
+void              nemo_icon_container_path_select_begin             (NemoIconContainer *container,
+								     double             x,
+								     double             y);
+void              nemo_icon_container_path_select_move              (NemoIconContainer *container,
+								     double             x0,
+								     double             y0,
+								     double             x1,
+								     double             y1);
+void              nemo_icon_container_path_select_end               (NemoIconContainer *container);
+gboolean          nemo_icon_container_is_point_on_icon              (NemoIconContainer *container,
+								     double             x,
+								     double             y);
 gboolean          nemo_icon_container_has_stretch_handles           (NemoIconContainer  *container);
 gboolean          nemo_icon_container_is_stretched                  (NemoIconContainer  *container);
 void              nemo_icon_container_show_stretch_handles          (NemoIconContainer  *container);
