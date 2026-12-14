@@ -118,6 +118,7 @@ static void          icon_destroy                                   (NemoIconCon
 static gboolean      is_renaming                                    (NemoIconContainer *container);
 static gboolean      is_renaming_pending                            (NemoIconContainer *container);
 static void          process_pending_icon_to_rename                 (NemoIconContainer *container);
+static void          cancel_click_to_rename                         (NemoIconContainer *container);
 
 static void          handle_hadjustment_changed                     (GtkAdjustment         *adjustment,
 								     NemoIconContainer *container);
@@ -3115,6 +3116,10 @@ button_press_event (GtkWidget *widget,
         container->details->button_down_time = event->time;
         clear_pending_rubberband (container);
 
+        /* Any new click cancels a pending click-to-rename. If this is the second
+         * click of a double-click, the item gets activated instead. */
+        cancel_click_to_rename (container);
+
         /* Forget about the old keyboard selection now that we've started mousing. */
         clear_keyboard_focus (container);
 	clear_keyboard_rubberband_start (container);
@@ -3214,6 +3219,66 @@ button_press_event (GtkWidget *widget,
 }
 
 static void
+cancel_click_to_rename (NemoIconContainer *container)
+{
+    NemoIconContainerDetails *details = container->details;
+
+    if (details->click_to_rename_timeout_id != 0) {
+        g_source_remove (details->click_to_rename_timeout_id);
+        details->click_to_rename_timeout_id = 0;
+    }
+
+    details->click_to_rename_icon = NULL;
+}
+
+static gboolean
+click_to_rename_timeout_cb (gpointer user_data)
+{
+    NemoIconContainer *container = NEMO_ICON_CONTAINER (user_data);
+    NemoIconContainerDetails *details = container->details;
+    NemoIcon *icon = details->click_to_rename_icon;
+
+    details->click_to_rename_timeout_id = 0;
+    details->click_to_rename_icon = NULL;
+
+    /* Only rename if the icon is still the only selected one. */
+    if (icon != NULL &&
+        icon == get_first_selected_icon (container) &&
+        !has_multiple_selection (container) &&
+        !is_renaming (container)) {
+        nemo_icon_container_start_renaming_selected_item (container, FALSE);
+    }
+
+    return G_SOURCE_REMOVE;
+}
+
+/* Start renaming @icon once the double-click time has elapsed without any
+ * further click or key press. Starting right away would turn the first click
+ * of a double-click on the name of a selected icon into a rename. */
+static void
+schedule_click_to_rename (NemoIconContainer *container,
+                          NemoIcon          *icon)
+{
+    NemoIconContainerDetails *details = container->details;
+    gint double_click_time;
+
+    cancel_click_to_rename (container);
+
+    g_object_get (G_OBJECT (gtk_widget_get_settings (GTK_WIDGET (container))),
+                  "gtk-double-click-time", &double_click_time,
+                  NULL);
+
+    details->click_to_rename_icon = icon;
+    /* Lower priority than input events, so that a click which is already
+     * queued gets handled (and cancels this) before the timeout runs. */
+    details->click_to_rename_timeout_id = g_timeout_add_full (GDK_PRIORITY_EVENTS + 10,
+                                                              double_click_time,
+                                                              click_to_rename_timeout_cb,
+                                                              container,
+                                                              NULL);
+}
+
+static void
 nemo_icon_container_did_not_drag (NemoIconContainer *container,
 				      GdkEventButton *event)
 {
@@ -3291,7 +3356,7 @@ nemo_icon_container_did_not_drag (NemoIconContainer *container,
     if (details->drag_icon != NULL &&
         handle_icon_slow_two_click (container, details->drag_icon, event)) {
         if (!details->skip_rename_on_release)
-            nemo_icon_container_start_renaming_selected_item (container, FALSE);
+            schedule_click_to_rename (container, details->drag_icon);
     }
 }
 
@@ -4297,6 +4362,8 @@ key_press_event (GtkWidget *widget,
 	container = NEMO_ICON_CONTAINER (widget);
 	handled = FALSE;
 
+	cancel_click_to_rename (container);
+
 	if (is_renaming (container) || is_renaming_pending (container)) {
 		switch (event->keyval) {
 		case GDK_KEY_Return:
@@ -5066,6 +5133,8 @@ handle_focus_in_event (GtkWidget *widget, GdkEventFocus *event, gpointer user_da
 static gboolean
 handle_focus_out_event (GtkWidget *widget, GdkEventFocus *event, gpointer user_data)
 {
+	cancel_click_to_rename (NEMO_ICON_CONTAINER (widget));
+
 	/* End renaming and commit change. */
 	nemo_icon_container_end_renaming_mode (NEMO_ICON_CONTAINER (widget), TRUE);
 	update_selected (NEMO_ICON_CONTAINER (widget));
@@ -5396,6 +5465,8 @@ nemo_icon_container_clear (NemoIconContainer *container)
         container->details->update_visible_icons_id = 0;
     }
 
+    cancel_click_to_rename (container);
+
 	if (details->icons == NULL) {
 		return;
 	}
@@ -5650,6 +5721,9 @@ icon_destroy (NemoIconContainer *container,
 	}
 	if (details->stretch_icon == icon) {
 		details->stretch_icon = NULL;
+	}
+	if (details->click_to_rename_icon == icon) {
+		cancel_click_to_rename (container);
 	}
 
 	icon_free (icon);
@@ -7089,6 +7163,8 @@ nemo_icon_container_start_renaming_selected_item (NemoIconContainer *container,
 	const char *editable_text;
 	int x, y, width;
 	int start_offset, end_offset;
+
+	cancel_click_to_rename (container);
 
 	/* Check if it already in renaming mode, if so - select all */
 	details = container->details;
