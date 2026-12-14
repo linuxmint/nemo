@@ -27,6 +27,14 @@ test('Copy test',
   args: []
 )
 
+test('Clipboard test',
+  executable('test-nemo-clipboard',
+    [ 'test-nemo-clipboard.c' ],
+    include_directories: [ rootInclude, ],
+    dependencies: [ gtk, nemo_private ],
+  ),
+)
+
 test('Content Search test',
   executable('test-nemo-search-content',
     [ 'test-nemo-search-content.c' ],
