@@ -331,7 +331,8 @@ thumbnail_thread (gpointer data,
 
     /* Don't try to create a thumbnail if the file was modified recently.
        This prevents constant re-thumbnailing of changing files. */ 
-    if (current_time < info->original_file_mtime + RECENT_MTIME_COOLDOWN) {
+    if (info->original_file_mtime <= current_time &&
+        current_time < info->original_file_mtime + RECENT_MTIME_COOLDOWN) {
         DEBUG ("(Thumbnail Thread) Skipping for %d seconds: %s",
                RECENT_MTIME_COOLDOWN, info->image_uri);
 
