@@ -59,7 +59,7 @@ Name=Test action on file %f
 Exec=notify-send "Hey there" "This is the result of an action you ran on the file '%F' - well done"
 `
 
-If you have a custom script to run, you can enclose it in `<...>` to have it executed from the action's directory. This is handy because it removes the need for the script to either be in the user's PATH or require an absolute path. Instead, the file or relative path within the brackets will be appended to the action's path. So, if your action is in `~/.local/share/actions/nemo/my-action.nemo_action` and you put `<my-action/my-action-script.sh>` as the Exec line, Nemo will assume that script is at `~/.local/share/actions/nemo/my-action/my-action-script.sh`.
+If you have a custom script to run, you can enclose it in `<...>` to have it executed from the action's directory. This is handy because it removes the need for the script to either be in the user's PATH or require an absolute path. Instead, the file or relative path within the brackets will be appended to the action's path. So, if your action is in `~/.local/share/nemo/actions/my-action.nemo_action` and you put `<my-action/my-action-script.sh>` as the Exec line, Nemo will assume that script is at `~/.local/share/nemo/actions/my-action/my-action-script.sh`.
 
 **Selection** (mandatory): Provides a condition based on how many files are selected.
 
@@ -86,7 +86,7 @@ Displays the action if:
 
 - `dir`: only directories are selected.
 - `none`: only files with no extension are selected.
-- `nodirs`: only files with no selection are selected, or if there is no selection.
+- `nodirs`: no directories are selected (only files), or nothing is selected.
 - `any`: any file is selected.
 
 or
@@ -159,7 +159,7 @@ Can be one or more of:
 - `dbus <name>`: <name> must be a well-known DBus name, and be owned.
 - `gsettings <schema> <boolean key>`: The boolean key in the given schema must be true.
 - `gsettings <schema> <key> <key-type> <[eq|ne|gt|lt]> <value>`: The value of `<key>` is [`equal|not equal|greater than|less than`] `<value>`. The `<key-types>` must match, but the comparisons are not clearly defined for non-numerical types.
-- `exec <program>`: Run `<program>` (absolute path or PATH executable) and interpret its exit code as 0 for passing, and non-0 for failure.
+- `exec <program>`: Run `<program>` (absolute path or PATH executable, or enclosed in `<...>` to run it from the action's directory, like in **Exec**) and interpret its exit code as 0 for passing, and non-0 for failure.
 - `sidebar-allow`: Also show this action in the places sidebar's context menu. By default, actions are hidden from the sidebar. Cannot be used with `sidebar-only`. (6.8)
 - `sidebar-only`: Only show this action in the places sidebar's context menu, never in normal file views. Useful with actions that only make sense against sidebar entries (bookmarks, mounts, etc). Cannot be used with `sidebar-allow` (6.8)
 
@@ -169,7 +169,7 @@ Can be one or more of:
 Terminal=false
 `
 
-- Generally you should not define **Quotes** when **Terminal** is true, as that should be handled during the conversion to terminal arguments.
+- Generally you should not define **Quote** when **Terminal** is true, as that should be handled during the conversion to terminal arguments.
 
 **Files** (optional): A semicolon-separated list of globs, filenames and paths to be tested against the current *selection*.  All files in the selection must match *at least one* 'allowed' pattern, path or name for the action to be considered valid.
 
@@ -213,6 +213,7 @@ Active=true
 - `%U`: insert URI list of selection.
 - `%F`: insert path list of selection.
 - `%P`: insert path of parent (current) directory.
+- `%R`: insert URI of parent (current) directory.
 - `%f`: insert display name of first selected file.
 - `%p`: insert display name of parent directory.
 - `%D`: insert device path of file (i.e. /dev/sdb1).
