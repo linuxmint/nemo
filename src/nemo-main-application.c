@@ -30,6 +30,7 @@
 #include "nemo-empty-view.h"
 #endif /* ENABLE_EMPTY_VIEW */
 
+#include "nemo-desktop-window.h"
 #include "nemo-freedesktop-dbus.h"
 #include "nemo-icon-view.h"
 #include "nemo-image-properties-page.h"
@@ -107,6 +108,7 @@ struct _NemoMainApplicationPriv {
 
 	NemoDBusManager *dbus_manager;
 	NemoFreedesktopDBus *fdb_manager;
+	guint locations_update_id;
 
 	gchar *geometry;
 };
@@ -779,6 +781,32 @@ nemo_main_application_init (NemoMainApplication *application)
 }
 
 static void
+nemo_main_application_clear_freedesktop_dbus (NemoMainApplication *self)
+{
+    if (self->priv->locations_update_id != 0) {
+        g_source_remove (self->priv->locations_update_id);
+        self->priv->locations_update_id = 0;
+    }
+    g_clear_object (&self->priv->fdb_manager);
+}
+
+static void
+nemo_main_application_dispose (GObject *object)
+{
+    nemo_main_application_clear_freedesktop_dbus (NEMO_MAIN_APPLICATION (object));
+
+    G_OBJECT_CLASS (nemo_main_application_parent_class)->dispose (object);
+}
+
+static void
+nemo_main_application_shutdown (GApplication *app)
+{
+    nemo_main_application_clear_freedesktop_dbus (NEMO_MAIN_APPLICATION (app));
+
+    G_APPLICATION_CLASS (nemo_main_application_parent_class)->shutdown (app);
+}
+
+static void
 nemo_main_application_finalize (GObject *object)
 {
     NemoMainApplication *application;
@@ -791,7 +819,6 @@ nemo_main_application_finalize (GObject *object)
     g_free (application->priv->geometry);
 
     g_clear_object (&application->priv->dbus_manager);
-    g_clear_object (&application->priv->fdb_manager);
 
     free_search_helpers ();
 
@@ -1140,6 +1167,190 @@ menu_state_changed_callback (NemoMainApplication *self)
 
 }
 
+static gint
+compare_window_ids (gconstpointer a,
+                    gconstpointer b)
+{
+	guint id_a = GTK_IS_APPLICATION_WINDOW (a) ?
+		gtk_application_window_get_id (GTK_APPLICATION_WINDOW (a)) : 0;
+	guint id_b = GTK_IS_APPLICATION_WINDOW (b) ?
+		gtk_application_window_get_id (GTK_APPLICATION_WINDOW (b)) : 0;
+
+	return (id_a > id_b) - (id_a < id_b);
+}
+
+static gint
+compare_location_uris (gconstpointer a,
+                       gconstpointer b)
+{
+	return g_strcmp0 (*(const gchar * const *) a, *(const gchar * const *) b);
+}
+
+/* Both properties describe the same snapshot, including inactive tabs and panes. */
+static gboolean
+update_dbus_opened_locations (gpointer user_data)
+{
+	NemoMainApplication *self = user_data;
+	GVariantBuilder windows;
+	GVariant *windows_variant;
+	GHashTable *seen;
+	GPtrArray *locations;
+	GList *window_list, *w, *p, *s;
+	const gchar *object_path;
+
+	self->priv->locations_update_id = 0;
+	object_path = g_application_get_dbus_object_path (G_APPLICATION (self));
+	if (self->priv->fdb_manager == NULL || object_path == NULL) {
+		return G_SOURCE_REMOVE;
+	}
+
+	seen = g_hash_table_new (g_str_hash, g_str_equal);
+	locations = g_ptr_array_new_with_free_func (g_free);
+	g_variant_builder_init (&windows, G_VARIANT_TYPE ("a{sas}"));
+
+	/* GtkApplication's list follows focus order. Keep snapshots stable when
+	 * focus, tab order or pane placement changes without changing locations. */
+	window_list = g_list_sort (g_list_copy (gtk_application_get_windows (GTK_APPLICATION (self))),
+	                          compare_window_ids);
+	for (w = window_list; w != NULL; w = w->next) {
+		NemoWindow *window;
+		GPtrArray *window_locations;
+		gchar *path;
+
+		if (!NEMO_IS_WINDOW (w->data) || NEMO_IS_DESKTOP_WINDOW (w->data)) {
+			continue;
+		}
+
+		window = w->data;
+		window_locations = g_ptr_array_new_with_free_func (g_free);
+		for (p = nemo_window_get_panes (window); p != NULL; p = p->next) {
+			NemoWindowPane *pane = p->data;
+
+			for (s = pane->slots; s != NULL; s = s->next) {
+				gchar *uri = nemo_window_slot_get_location_uri (s->data);
+
+				if (uri == NULL) {
+					continue;
+				}
+
+				g_ptr_array_add (window_locations, uri);
+				if (!g_hash_table_contains (seen, uri)) {
+					gchar *unique_uri = g_strdup (uri);
+
+					g_hash_table_add (seen, unique_uri);
+					g_ptr_array_add (locations, unique_uri);
+				}
+			}
+		}
+
+		/* Match Nautilus and GTK's _GTK_WINDOW_OBJECT_PATH, not the XID. */
+		path = g_strdup_printf ("%s/window/%u", object_path,
+			gtk_application_window_get_id (GTK_APPLICATION_WINDOW (window)));
+		g_ptr_array_sort (window_locations, compare_location_uris);
+		g_variant_builder_add (&windows, "{s@as}", path,
+			g_variant_new_strv ((const gchar * const *) window_locations->pdata,
+			                    window_locations->len));
+		g_ptr_array_unref (window_locations);
+		g_free (path);
+	}
+	g_list_free (window_list);
+
+	g_hash_table_unref (seen);
+	g_ptr_array_sort (locations, compare_location_uris);
+	g_ptr_array_add (locations, NULL);
+	windows_variant = g_variant_ref_sink (g_variant_builder_end (&windows));
+	nemo_freedesktop_dbus_set_open_locations (self->priv->fdb_manager,
+		(const gchar **) locations->pdata);
+	nemo_freedesktop_dbus_set_open_windows_with_locations (self->priv->fdb_manager,
+		windows_variant);
+	g_variant_unref (windows_variant);
+	g_ptr_array_unref (locations);
+
+	return G_SOURCE_REMOVE;
+}
+
+static void
+queue_dbus_opened_locations_update (NemoMainApplication *self)
+{
+	/* Location signals precede the assignment; tab removal can destroy a pane.
+	 * Collect once after these changes have completed, without polling. */
+	if (self->priv->fdb_manager != NULL && self->priv->locations_update_id == 0) {
+		self->priv->locations_update_id = g_idle_add (update_dbus_opened_locations, self);
+	}
+}
+
+static void
+on_slot_location_changed (NemoWindowSlot *slot,
+                          const gchar *from_uri,
+                          const gchar *to_uri,
+                          NemoMainApplication *self)
+{
+	queue_dbus_opened_locations_update (self);
+}
+
+static void
+on_slot_added (NemoWindow *window,
+               NemoWindowSlot *slot,
+               NemoMainApplication *self)
+{
+	g_signal_connect_object (slot, "location-changed",
+		G_CALLBACK (on_slot_location_changed), self, 0);
+	queue_dbus_opened_locations_update (self);
+}
+
+static void
+on_slot_removed (NemoWindow *window,
+                 NemoWindowSlot *slot,
+                 NemoMainApplication *self)
+{
+	g_signal_handlers_disconnect_by_func (slot, on_slot_location_changed, self);
+	queue_dbus_opened_locations_update (self);
+}
+
+static void
+nemo_main_application_window_added (GtkApplication *app,
+                                    GtkWindow *window)
+{
+	GList *p, *s;
+
+	GTK_APPLICATION_CLASS (nemo_main_application_parent_class)->window_added (app, window);
+	if (!NEMO_IS_WINDOW (window) || NEMO_IS_DESKTOP_WINDOW (window)) {
+		return;
+	}
+
+	g_signal_connect_object (window, "slot-added", G_CALLBACK (on_slot_added), app, 0);
+	g_signal_connect_object (window, "slot-removed", G_CALLBACK (on_slot_removed), app, 0);
+	for (p = nemo_window_get_panes (NEMO_WINDOW (window)); p != NULL; p = p->next) {
+		NemoWindowPane *pane = p->data;
+
+		for (s = pane->slots; s != NULL; s = s->next) {
+			on_slot_added (NEMO_WINDOW (window), s->data, NEMO_MAIN_APPLICATION (app));
+		}
+	}
+	queue_dbus_opened_locations_update (NEMO_MAIN_APPLICATION (app));
+}
+
+static void
+nemo_main_application_window_removed (GtkApplication *app,
+                                      GtkWindow *window)
+{
+	GList *p, *s;
+
+	if (NEMO_IS_WINDOW (window) && !NEMO_IS_DESKTOP_WINDOW (window)) {
+		g_signal_handlers_disconnect_by_func (window, on_slot_added, app);
+		g_signal_handlers_disconnect_by_func (window, on_slot_removed, app);
+		for (p = nemo_window_get_panes (NEMO_WINDOW (window)); p != NULL; p = p->next) {
+			NemoWindowPane *pane = p->data;
+
+			for (s = pane->slots; s != NULL; s = s->next) {
+				on_slot_removed (NEMO_WINDOW (window), s->data, NEMO_MAIN_APPLICATION (app));
+			}
+		}
+		queue_dbus_opened_locations_update (NEMO_MAIN_APPLICATION (app));
+	}
+	GTK_APPLICATION_CLASS (nemo_main_application_parent_class)->window_removed (app, window);
+}
+
 static void
 nemo_main_application_continue_startup (NemoApplication *app)
 {
@@ -1193,15 +1404,22 @@ nemo_main_application_class_init (NemoMainApplicationClass *class)
 {
     GObjectClass *object_class;
     GApplicationClass *application_class;
+    GtkApplicationClass *gtkapp_class;
     NemoApplicationClass *nemo_app_class;
 
     object_class = G_OBJECT_CLASS (class);
+    object_class->dispose = nemo_main_application_dispose;
     object_class->finalize = nemo_main_application_finalize;
 
     application_class = G_APPLICATION_CLASS (class);
+    application_class->shutdown = nemo_main_application_shutdown;
     application_class->open = nemo_main_application_open;
     application_class->local_command_line = nemo_main_application_local_command_line;
     application_class->quit_mainloop = nemo_main_application_quit_mainloop;
+
+    gtkapp_class = GTK_APPLICATION_CLASS (class);
+    gtkapp_class->window_added = nemo_main_application_window_added;
+    gtkapp_class->window_removed = nemo_main_application_window_removed;
 
     nemo_app_class = NEMO_APPLICATION_CLASS (class);
     nemo_app_class->open_location = nemo_main_application_open_location;

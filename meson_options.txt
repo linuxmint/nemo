@@ -16,3 +16,5 @@ option('tracker',type : 'combo', choices : ['true', 'false', 'auto'], value : 'f
        description: 'Tracker support')
 option('gtk_layer_shell', type : 'boolean', value : false,
        description: 'Use gtk-layer-shell to draw desktop on wayland')
+option('dbus_tests', type : 'boolean', value : false,
+       description: 'Enable isolated FileManager1 integration tests (requires Xvfb and D-Bus test tools)')

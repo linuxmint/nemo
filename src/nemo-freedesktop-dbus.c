@@ -144,15 +144,6 @@ bus_acquired_cb (GDBusConnection *conn,
 
 	fdb->object_manager = g_dbus_object_manager_server_new ("/org/freedesktop/FileManager1");
 
-	fdb->skeleton = nemo_freedesktop_file_manager1_skeleton_new ();
-
-	g_signal_connect (fdb->skeleton, "handle-show-items",
-			  G_CALLBACK (skeleton_handle_show_items_cb), fdb);
-	g_signal_connect (fdb->skeleton, "handle-show-folders",
-			  G_CALLBACK (skeleton_handle_show_folders_cb), fdb);
-	g_signal_connect (fdb->skeleton, "handle-show-item-properties",
-			  G_CALLBACK (skeleton_handle_show_item_properties_cb), fdb);
-
 	g_dbus_interface_skeleton_export (G_DBUS_INTERFACE_SKELETON (fdb->skeleton), conn, "/org/freedesktop/FileManager1", NULL);
 
 	g_dbus_object_manager_server_set_connection (fdb->object_manager, conn);
@@ -185,7 +176,9 @@ nemo_freedesktop_dbus_dispose (GObject *object)
 	}
 
 	if (fdb->skeleton != NULL) {
-		g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (fdb->skeleton));
+		if (g_dbus_interface_skeleton_get_connection (G_DBUS_INTERFACE_SKELETON (fdb->skeleton)) != NULL) {
+			g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (fdb->skeleton));
+		}
 		g_object_unref (fdb->skeleton);
 		fdb->skeleton = NULL;
 	}
@@ -206,6 +199,23 @@ nemo_freedesktop_dbus_class_init (NemoFreedesktopDBusClass *klass)
 static void
 nemo_freedesktop_dbus_init (NemoFreedesktopDBus *fdb)
 {
+	const gchar *empty_locations[] = { NULL };
+	GVariant *empty_windows;
+
+	/* Properties can change before the asynchronous bus acquisition completes. */
+	fdb->skeleton = nemo_freedesktop_file_manager1_skeleton_new ();
+	nemo_freedesktop_file_manager1_set_open_locations (fdb->skeleton, empty_locations);
+	empty_windows = g_variant_ref_sink (g_variant_new_array (G_VARIANT_TYPE ("{sas}"), NULL, 0));
+	nemo_freedesktop_file_manager1_set_open_windows_with_locations (fdb->skeleton, empty_windows);
+	g_variant_unref (empty_windows);
+
+	g_signal_connect_object (fdb->skeleton, "handle-show-items",
+			  G_CALLBACK (skeleton_handle_show_items_cb), fdb, 0);
+	g_signal_connect_object (fdb->skeleton, "handle-show-folders",
+			  G_CALLBACK (skeleton_handle_show_folders_cb), fdb, 0);
+	g_signal_connect_object (fdb->skeleton, "handle-show-item-properties",
+			  G_CALLBACK (skeleton_handle_show_item_properties_cb), fdb, 0);
+
 	fdb->owner_id = g_bus_own_name (G_BUS_TYPE_SESSION,
 					"org.freedesktop.FileManager1",
 					G_BUS_NAME_OWNER_FLAGS_NONE,
@@ -223,6 +233,15 @@ nemo_freedesktop_dbus_set_open_locations (NemoFreedesktopDBus *fdb,
 	g_return_if_fail (NEMO_IS_FREEDESKTOP_DBUS (fdb));
 
 	nemo_freedesktop_file_manager1_set_open_locations (fdb->skeleton, locations);
+}
+
+void
+nemo_freedesktop_dbus_set_open_windows_with_locations (NemoFreedesktopDBus *fdb,
+                                                     GVariant *locations)
+{
+	g_return_if_fail (NEMO_IS_FREEDESKTOP_DBUS (fdb));
+
+	nemo_freedesktop_file_manager1_set_open_windows_with_locations (fdb->skeleton, locations);
 }
 
 /* Tries to own the org.freedesktop.FileManager1 service name */

@@ -681,6 +681,7 @@ notebook_page_removed_cb (GtkNotebook *notebook,
 		nemo_window_set_active_slot (pane->window, next_slot);
 	}
 
+	nemo_window_slot_removed (pane->window, slot);
 	nemo_window_manage_views_close_slot (slot);
 	pane->slots = g_list_remove (pane->slots, slot);
 
@@ -704,9 +705,11 @@ notebook_page_added_cb (GtkNotebook *notebook,
 	//Slot has been dropped onto another pane (new window or tab bar of other window)
 	//So reassociate the pane if needed.
 	if (slot->pane != pane) {
+		nemo_window_slot_removed (slot->pane->window, slot);
 		slot->pane->slots = g_list_remove (slot->pane->slots, slot);
 		slot->pane = pane;
 		pane->slots = g_list_append (pane->slots, slot);
+		nemo_window_slot_added (pane->window, slot);
 		g_signal_emit_by_name (slot, "changed-pane");
 		nemo_window_set_active_slot (nemo_window_slot_get_window (slot), slot);
 	}
@@ -1340,6 +1343,8 @@ nemo_window_pane_remove_slot_unsafe (NemoWindowPane *pane,
 
 	DEBUG ("Removing slot %p", slot);
 
+	nemo_window_slot_removed (slot->pane->window, slot);
+
 	/* save pane because slot is not valid anymore after this call */
 	pane = slot->pane;
 	notebook = GTK_NOTEBOOK (pane->notebook);
@@ -1388,6 +1393,7 @@ nemo_window_pane_open_slot (NemoWindowPane *pane,
 					   pane);
 
 	pane->slots = g_list_append (pane->slots, slot);
+	nemo_window_slot_added (pane->window, slot);
 
 	return slot;
 }

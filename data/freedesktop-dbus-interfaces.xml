@@ -32,6 +32,10 @@
       <arg type='as' name='URIs' direction='in'/>
       <arg type='s' name='StartupId' direction='in'/>
     </method>
+    <!-- Unique location URIs across all browser windows, tabs and panes. -->
     <property name="OpenLocations" type="as" access="read"/>
+    <!-- Nautilus-compatible extension: GTK application window object paths
+         mapped to the location URIs of their tabs in all split-view panes. -->
+    <property name="OpenWindowsWithLocations" type="a{sas}" access="read"/>
   </interface>
 </node>

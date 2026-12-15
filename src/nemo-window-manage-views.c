@@ -76,6 +76,10 @@
  */
 #define MAX_URI_IN_DIALOG_LENGTH 60
 
+static void nemo_window_slot_emit_location_change     (NemoWindowSlot         *slot,
+                                                       GFile                  *from,
+                                                       GFile                  *to);
+
 static void begin_location_change                     (NemoWindowSlot         *slot,
                                                        GFile                      *location,
                                                        GFile                      *previous_location,
@@ -354,6 +358,7 @@ viewed_file_changed_callback (NemoFile *file,
         /* If the file was renamed, update location and/or
          * title. */
         if (!g_file_equal (new_location, slot->location)) {
+            nemo_window_slot_emit_location_change (slot, slot->location, new_location);
             g_object_unref (slot->location);
             slot->location = new_location;
 

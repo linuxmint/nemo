@@ -34,7 +34,6 @@
 #include "nemo-desktop-icon-grid-view.h"
 #include "nemo-icon-view.h"
 #include "nemo-list-view.h"
-#include "nemo-freedesktop-dbus.h"
 
 #include "nemo-desktop-manager.h"
 #include "nemo-image-properties-page.h"
@@ -68,7 +67,6 @@ G_DEFINE_TYPE (NemoDesktopApplication, nemo_desktop_application, NEMO_TYPE_APPLI
 
 struct _NemoDesktopApplicationPriv {
     NemoDesktopManager *desktop_manager;
-    NemoFreedesktopDBus *fdb_manager;
 };
 
 static void
@@ -77,16 +75,6 @@ nemo_desktop_application_init (NemoDesktopApplication *application)
     application->priv = G_TYPE_INSTANCE_GET_PRIVATE (application,
                                                      NEMO_TYPE_DESKTOP_APPLICATION,
                                                      NemoDesktopApplicationPriv);
-}
-
-static void
-nemo_desktop_application_finalize (GObject *object)
-{
-    NemoDesktopApplication *app = NEMO_DESKTOP_APPLICATION (object);
-
-    g_clear_object (&app->priv->fdb_manager);
-
-    G_OBJECT_CLASS (nemo_desktop_application_parent_class)->finalize (object);
 }
 
 static void
@@ -350,7 +338,7 @@ nemo_desktop_application_continue_startup (NemoApplication *app)
     nemo_application_check_required_directory (app, nemo_get_desktop_directory ());
     nemo_application_check_required_directory (app, nemo_get_user_directory ());
 
-    NEMO_DESKTOP_APPLICATION (app)->priv->fdb_manager = nemo_freedesktop_dbus_new ();
+    /* Only the browser process owns org.freedesktop.FileManager1. */
 
 	/* register views */
 	nemo_desktop_icon_view_register ();
@@ -529,12 +517,8 @@ nemo_desktop_application_create_window (NemoApplication *application,
 static void
 nemo_desktop_application_class_init (NemoDesktopApplicationClass *class)
 {
-    GObjectClass *object_class;
     GApplicationClass *application_class;
     NemoApplicationClass *nemo_app_class;
-
-    object_class = G_OBJECT_CLASS (class);
-    object_class->finalize = nemo_desktop_application_finalize;
 
     application_class = G_APPLICATION_CLASS (class);
     application_class->open = nemo_desktop_application_open;

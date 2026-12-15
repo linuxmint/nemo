@@ -23,7 +23,7 @@
 #ifndef __NEMO_FREEDESKTOP_DBUS_H__
 #define __NEMO_FREEDESKTOP_DBUS_H__
 
-#include <glib-object.h>
+#include <gio/gio.h>
 
 #define NEMO_TYPE_FREEDESKTOP_DBUS nemo_freedesktop_dbus_get_type()
 #define NEMO_FREEDESKTOP_DBUS(obj) \
@@ -44,5 +44,7 @@ GType nemo_freedesktop_dbus_get_type (void);
 NemoFreedesktopDBus * nemo_freedesktop_dbus_new (void);
 
 void nemo_freedesktop_dbus_set_open_locations (NemoFreedesktopDBus *fdb, const gchar **locations);
+
+void nemo_freedesktop_dbus_set_open_windows_with_locations (NemoFreedesktopDBus *fdb, GVariant *locations);
 
 #endif /* __NEMO_FREEDESKTOP_DBUS_H__ */
