@@ -1,0 +1,60 @@
+Browser session recovery
+========================
+
+Run nemo --restore-last-session without URIs to reopen the previous browser
+windows. The primary browser handles the request. A running desktop process
+does not count as a browser, and a second request while browser windows exist
+does nothing. Explicit URIs and --no-default-window keep their normal behavior.
+A missing, empty, malformed or unsupported session follows normal startup.
+
+Ordinary launches still use restore-tabs-on-startup and the last window's
+GSettings keys. That feature records native locations, split view and active
+tabs, and starts in the left pane. Both paths use the same notebook traversal
+and tab opening helpers. Only an explicit request reads the full session file.
+
+Nemo keeps one private file in its configuration directory, last-session.
+It contains plain-text URIs, including remote usernames and paths. On save
+and restore, tabs with password or authentication fields in the authority,
+a query or a fragment use Home instead. Secrets embedded in ordinary path
+components cannot be identified reliably. The file is replaced with mode
+0600, including when the layout is unchanged but permissions are broader.
+
+Version 1 uses GVariant text of type (ia(biia(ias))). The file lists windows
+in creation order. Each window records vertical split (boolean), divider in
+pixels, active pane and one or two panes in GtkPaned child order. Each pane
+contains the active tab and URI list in notebook order. Indices start at zero.
+GTK may constrain the divider to fit the window. Geometry follows the usual
+Nemo settings. Search queries and navigation history are not serialized.
+
+Nemo coalesces changes for 250 ms and skips unchanged private files. Each
+window contributes its most recent complete layout. A new window joins the
+session after its initial locations commit. A pending tab in one window
+does not block updates to others. A crash can lose pending changes. Writes
+replace the file atomically. Failed writes leave the previous file in place.
+
+Closing an individual window removes it from the session. Closing the last
+one saves an empty session. Quit and Close All Windows flush before teardown.
+When Cinnamon queries clients about ending the session, Nemo flushes and
+freezes the record before teardown can remove windows. If the user cancels,
+Nemo resumes recording the windows that remain. GTK handles the session
+manager replies. Nemo observes the same client signals because GTK does not
+expose cancellation to applications. Closes before the query or without
+these session manager signals are treated as ordinary closes.
+
+During explicit restoration, the original file is kept until the restored
+windows have committed their initial locations. Navigation is asynchronous.
+A missing location or one that has not committed after about ten seconds
+falls back to Home in that tab. Nemo does not request a mount during
+restoration. The completed layout, including fallback locations, becomes
+the next session. There is no automatic retry or startup recovery loop.
+
+Tests
+-----
+
+Configure Meson with -Dsession_tests=true, build, then run
+meson test -C build --suite session --print-errorlogs
+The optional tests use Python 3 with PyGObject, glib-compile-schemas, xdotool,
+xvfb-run and dbus-run-session. They use temporary settings and directories.
+The stalled-location test uses gio and the GVfs WebDAV backend if available,
+with a local HTTP server. The failed-write test requires a user for whom
+directory write permissions can be revoked.

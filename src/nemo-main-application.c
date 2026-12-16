@@ -41,6 +41,7 @@
 #include "nemo-window-bookmarks.h"
 #include "nemo-window-manage-views.h"
 #include "nemo-window-private.h"
+#include "nemo-session.h"
 #include "nemo-window-slot.h"
 #include "nemo-statusbar.h"
 #include "nemo-notebook.h"
@@ -178,6 +179,7 @@ nemo_main_application_close_all_windows (NemoApplication *self)
 	GList *list_copy;
 	GList *l;
 	
+	nemo_session_stop ();
 	list_copy = g_list_copy (gtk_application_get_windows (GTK_APPLICATION (self)));
 	for (l = list_copy; l != NULL; l = l->next) {
 		if (NEMO_IS_WINDOW (l->data)) {
@@ -201,6 +203,7 @@ nemo_main_application_create_window (NemoApplication *application,
 	g_return_val_if_fail (NEMO_IS_APPLICATION (application), NULL);
 
     window = nemo_window_new (GTK_APPLICATION (application), screen);
+    nemo_session_add_window (window);
 
 	maximized = g_settings_get_boolean
 		(nemo_window_state, NEMO_WINDOW_STATE_MAXIMIZED);
@@ -728,6 +731,13 @@ nemo_main_application_open (GApplication *app,
 	gboolean select_mode = FALSE;
 	const char splitter = '=';
 
+	if (g_str_equal (options, "RESTORE")) {
+		if (!nemo_session_restore (NEMO_APPLICATION (app))) {
+			open_windows (self, NULL, 0, gdk_screen_get_default (), NULL, FALSE, FALSE);
+		}
+		return;
+	}
+
 	g_debug ("Open called on the GApplication instance; %d files", n_files);
 
 	if (!open_in_existing_window) {
@@ -864,6 +874,7 @@ nemo_main_application_local_command_line (GApplication *application,
 	gboolean open_in_existing_window = FALSE;
 	gboolean kill_shell = FALSE;
 	gboolean no_default_window = FALSE;
+	gboolean restore_session = FALSE;
     gboolean no_desktop_ignored = FALSE;
 	gboolean fix_cache = FALSE;
     gboolean debug = FALSE;
@@ -885,6 +896,8 @@ nemo_main_application_local_command_line (GApplication *application,
 		{ "geometry", 'g', 0, G_OPTION_ARG_STRING, &self->priv->geometry,
 		  "Create the initial window with the given geometry. "
              "Examples: nemo --geometry=+100+100, nemo --geometry=600x400, nemo --geometry=600x400+100+100.", "GEOMETRY" },
+		{ "restore-last-session", 0, 0, G_OPTION_ARG_NONE, &restore_session,
+		  "Restore the previous session if no browser windows are open.", NULL },
 		{ "no-default-window", 'n', 0, G_OPTION_ARG_NONE, &no_default_window,
 		  "Only create windows for explicitly specified URIs.", NULL },
         { "no-desktop", '\0', 0, G_OPTION_ARG_NONE, &no_desktop_ignored,
@@ -1057,7 +1070,9 @@ post_registration:
 	 */
 	if (len > 0) {
 		gchar* concatOptions = g_malloc0(64);
-		if (open_in_existing_window) {
+		if (restore_session && used_default_location) {
+			g_stpcpy (concatOptions, "RESTORE");
+		} else if (open_in_existing_window) {
 			g_stpcpy (concatOptions, "EXISTING_WINDOW");
 		} else if (select) {
 			g_snprintf (concatOptions, 64, "SELECT=%d", open_in_tabs);
@@ -1145,6 +1160,8 @@ nemo_main_application_continue_startup (NemoApplication *app)
 {
 	NemoMainApplication *self = NEMO_MAIN_APPLICATION (app);
 
+	nemo_session_init (G_APPLICATION (app));
+
 	/* create DBus manager */
 	self->priv->dbus_manager = nemo_dbus_manager_new ();
 	self->priv->fdb_manager = nemo_freedesktop_dbus_new ();
@@ -1176,8 +1193,9 @@ nemo_main_application_continue_startup (NemoApplication *app)
 }
 
 static void
-nemo_desktop_application_continue_quit (NemoApplication *app)
+nemo_main_application_continue_quit (NemoApplication *app)
 {
+	nemo_session_stop ();
 }
 
 static void
@@ -1211,7 +1229,7 @@ nemo_main_application_class_init (NemoMainApplicationClass *class)
     nemo_app_class->notify_unmount_done = nemo_main_application_notify_unmount_done;
     nemo_app_class->close_all_windows = nemo_main_application_close_all_windows;
     nemo_app_class->continue_startup = nemo_main_application_continue_startup;
-    nemo_app_class->continue_quit = nemo_desktop_application_continue_quit;
+    nemo_app_class->continue_quit = nemo_main_application_continue_quit;
 
     g_type_class_add_private (class, sizeof (NemoMainApplicationPriv));
 }

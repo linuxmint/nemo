@@ -35,3 +35,16 @@ test('Content Search test',
   ),
   args: []
 )
+
+if get_option('session_tests')
+  python = find_program('python3')
+  foreach tool : ['xdotool', 'xvfb-run', 'dbus-run-session', 'glib-compile-schemas']
+    find_program(tool)
+  endforeach
+  run_command(python, '-c', 'from gi.repository import Gio, GLib', check: true)
+  test('Browser session', python,
+    args: [files('test-restore-session.py'), nemo, nemoDesktop],
+    suite: 'session',
+    timeout: 120,
+  )
+endif
