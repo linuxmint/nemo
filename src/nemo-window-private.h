@@ -39,6 +39,9 @@
 /* FIXME bugzilla.gnome.org 42575: Migrate more fields into here. */
 struct NemoWindowDetails
 {
+        GVariant *session_record;
+        gboolean restoring_session;
+
         GtkWidget *statusbar;
         GtkWidget *menubar;
 
@@ -160,6 +163,8 @@ void                 nemo_window_set_active_pane                     (NemoWindow
                                                                           NemoWindowPane *new_pane);
 NemoWindowPane * nemo_window_get_active_pane                     (NemoWindow *window);
 
+GVariant *nemo_window_collect_session                              (NemoWindow *window);
+void nemo_window_restore_session                                   (NemoWindow *window, GVariant *state);
 gboolean nemo_window_restore_saved_tabs                              (NemoWindow *window);
 void nemo_window_save_session_state                                  (NemoWindow *window);
 

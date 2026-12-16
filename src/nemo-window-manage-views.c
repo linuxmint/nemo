@@ -34,6 +34,7 @@
 #include "nemo-location-bar.h"
 #include "nemo-pathbar.h"
 #include "nemo-window-private.h"
+#include "nemo-session.h"
 #include "nemo-window-slot.h"
 #include "nemo-trash-bar.h"
 #include "nemo-view-factory.h"
@@ -83,7 +84,7 @@ static void begin_location_change                     (NemoWindowSlot         *s
                                                        NemoLocationChangeType  type,
                                                        guint                       distance,
                                                        const char                 *scroll_pos,
-                                                       gboolean                    mount,
+                                                       NemoWindowOpenFlags         flags,
                                                        NemoWindowGoToCallback      callback,
                                                        gpointer                    user_data);
 static void free_location_change                      (NemoWindowSlot         *slot);
@@ -356,6 +357,7 @@ viewed_file_changed_callback (NemoFile *file,
         if (!g_file_equal (new_location, slot->location)) {
             g_object_unref (slot->location);
             slot->location = new_location;
+            nemo_session_queue_save ();
 
             if (slot == slot->pane->active_slot) {
                 nemo_window_pane_sync_location_widgets (slot->pane);
@@ -482,7 +484,7 @@ nemo_window_slot_open_location_full (NemoWindowSlot *slot,
 		    (flags & NEMO_WINDOW_OPEN_FLAG_NEW_TAB) != 0));
 
 	/* and if the flags specify so, this is overridden */
-	if ((flags & NEMO_WINDOW_OPEN_FLAG_SEARCH) != 0) {
+	if ((flags & (NEMO_WINDOW_OPEN_FLAG_SEARCH | NEMO_WINDOW_OPEN_FLAG_RESTORE)) != 0) {
 		use_same = TRUE;
 	}
 	else if ((flags & NEMO_WINDOW_OPEN_FLAG_NEW_WINDOW) != 0) {
@@ -557,9 +559,15 @@ nemo_window_slot_open_location_full (NemoWindowSlot *slot,
                            new_selection,
                            NEMO_LOCATION_CHANGE_STANDARD,
                            0, NULL,
-                           (flags & NEMO_WINDOW_OPEN_FLAG_MOUNT),
+                           flags,
                            callback,
                            user_data);
+
+    /* Each restored slot has its own destination. */
+    if (flags & NEMO_WINDOW_OPEN_FLAG_RESTORE) {
+        g_clear_object (&old_location);
+        return;
+    }
 
     /* Additionally, load this in all slots that have no location, this means
     we load both panes in e.g. a newly opened dual pane window. */
@@ -574,7 +582,7 @@ nemo_window_slot_open_location_full (NemoWindowSlot *slot,
                                    new_selection,
                                    NEMO_LOCATION_CHANGE_STANDARD,
                                    0, NULL,
-                                   (flags & NEMO_WINDOW_OPEN_FLAG_MOUNT),
+                                   flags,
                                    NULL,
                                    NULL);
         }
@@ -618,6 +626,16 @@ report_callback (NemoWindowSlot *slot,
 	return FALSE;
 }
 
+static gboolean
+restore_location_timeout (gpointer data)
+{
+	NemoWindowSlot *slot = data;
+
+	slot->restore_timeout_id = 0;
+	nemo_window_slot_go_home (slot, 0);
+	return G_SOURCE_REMOVE;
+}
+
 /*
  * begin_location_change
  *
@@ -630,7 +648,7 @@ report_callback (NemoWindowSlot *slot,
  * @distance: If type is back or forward, the index into the back or forward chain. If
  * type is standard or reload, this is ignored, and must be 0.
  * @scroll_pos: The file to scroll to when the location is loaded.
- * @mount: is a mount (always force a reload).
+ * @flags: flags for the requested navigation.
  * @callback: function to be called when the location is changed.
  * @user_data: data for @callback.
  *
@@ -645,7 +663,7 @@ begin_location_change (NemoWindowSlot        *slot,
                        NemoLocationChangeType type,
                        guint                  distance,
                        const char            *scroll_pos,
-                       gboolean               mount,
+                       NemoWindowOpenFlags    flags,
                        NemoWindowGoToCallback callback,
                        gpointer               user_data)
 {
@@ -695,7 +713,11 @@ begin_location_change (NemoWindowSlot        *slot,
 	slot->pending_location = g_object_ref (location);
         slot->location_change_type = type;
         slot->location_change_distance = distance;
+	/* A missing mount must not prompt for credentials or hold up a window. */
 	slot->tried_mount = FALSE;
+	if (flags & NEMO_WINDOW_OPEN_FLAG_RESTORE) {
+		slot->restore_timeout_id = g_timeout_add_seconds (10, restore_location_timeout, slot);
+	}
 	slot->pending_selection = eel_g_object_list_copy (new_selection);
 
 	slot->pending_scroll_to = g_strdup (scroll_pos);
@@ -709,7 +731,7 @@ begin_location_change (NemoWindowSlot        *slot,
 	 * after determining an initial view (in the components), then
 	 * we end up fetching things twice.
 	 */
-	if (type == NEMO_LOCATION_CHANGE_RELOAD || mount) {
+	if (type == NEMO_LOCATION_CHANGE_RELOAD || (flags & NEMO_WINDOW_OPEN_FLAG_MOUNT)) {
 		force_reload = TRUE;
 	} else if (!nemo_monitor_active ()) {
 		force_reload = TRUE;
@@ -835,7 +857,7 @@ got_file_info_for_view_selection_callback (NemoFile *file,
 	}
 
 	if (error && error->domain == G_IO_ERROR && error->code == G_IO_ERROR_NOT_MOUNTED &&
-	    !slot->tried_mount) {
+	    !slot->tried_mount && slot->restore_timeout_id == 0) {
 		slot->tried_mount = TRUE;
 
 		mount_op = nemo_mount_operation_new (GTK_WINDOW (window));
@@ -987,6 +1009,11 @@ got_file_info_for_view_selection_callback (NemoFile *file,
 
 		report_callback (slot, NULL);
 	} else {
+		if (slot->restore_timeout_id != 0) {
+			nemo_window_slot_go_home (slot, 0);
+			nemo_file_unref (file);
+			return;
+		}
 		if (!report_callback (slot, error)) {
 			display_view_selection_failure (window, file,
 							location, error);
@@ -1523,6 +1550,7 @@ update_for_new_location (NemoWindowSlot *slot)
         /* Set the new location. */
 	g_clear_object (&slot->location);
 	slot->location = new_location;
+	nemo_session_queue_save ();
 
         /* Create a NemoFile for this location, so we can catch it
          * if it goes away.
@@ -1671,6 +1699,7 @@ free_location_change (NemoWindowSlot *slot)
 
 	window = nemo_window_slot_get_window (slot);
 
+	g_clear_handle_id (&slot->restore_timeout_id, g_source_remove);
 	g_clear_object (&slot->pending_location);
 	g_list_free_full (slot->pending_selection, g_object_unref);
 	slot->pending_selection = NULL;
@@ -1688,7 +1717,8 @@ free_location_change (NemoWindowSlot *slot)
 		nemo_file_cancel_call_when_ready
 			(slot->determine_view_file,
 			 got_file_info_for_view_selection_callback, slot);
-                slot->determine_view_file = NULL;
+		/* Cancellation skips the callback that normally releases this reference. */
+		g_clear_object (&slot->determine_view_file);
         }
 
         if (slot->new_content_view != NULL) {
@@ -1948,7 +1978,7 @@ nemo_window_back_or_forward (NemoWindow *window,
 			 back ? NEMO_LOCATION_CHANGE_BACK : NEMO_LOCATION_CHANGE_FORWARD,
 			 distance,
 			 scroll_pos,
-             FALSE,
+             0,
 			 NULL, NULL);
 
 		g_clear_object (&old_location);
@@ -1985,7 +2015,7 @@ nemo_window_slot_force_reload (NemoWindowSlot *slot)
 	begin_location_change
 		(slot, location, location, selection,
 		 NEMO_LOCATION_CHANGE_RELOAD, 0, current_pos,
-		 FALSE, NULL, NULL);
+		 0, NULL, NULL);
         g_free (current_pos);
 	g_object_unref (location);
 	g_list_free_full (selection, g_object_unref);

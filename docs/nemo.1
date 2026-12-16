@@ -2,7 +2,7 @@
 .\" First parameter, NAME, should be all caps
 .\" Second parameter, SECTION, should be 1-8, maybe w/ subsection
 .\" other parameters are allowed: see man(7), man(1)
-.TH Nemo 1 "October 2012"
+.TH Nemo 1 "December 2026"
 .\" Please adjust this date whenever revising the manpage.
 .\"
 .\" Some roff macros, for reference:
@@ -45,6 +45,12 @@ Open URIs in tabs.
 .B \-\-existing-window\fR
 Open URIs in an existing window.
 .TP
+.B \-\-restore-last-session
+Reopen the previous browser windows, including tabs and split panes, if no
+browser windows are open. Explicit URIs take precedence. If there is no
+usable session, start as usual. This option does not change the preference
+for restoring the last window's tabs on ordinary startup.
+.TP
 .B \-n
 .TP
 .B \-\-no-default-window
@@ -70,6 +76,16 @@ Show Nemo's version.
 .TP
 Other standard GNOME options not listed here are also supported.
 
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/nemo/last-session
+The latest browser session, including plain-text local and remote URIs.
+Tabs with password fields, queries or fragments use Home instead.
+The default path is
+.IR ~/.config/nemo/last-session .
+Closing individual windows removes them from the session. Quit Nemo with
+.B \-\-quit
+or Close All Windows to retain the entire session.
 .SH NOTE ON THE ROOT USER
 Ordinarily, nemo and nemo-desktop treat being run as the root user as special, with certain
 restrictions and UI changes. This behavior can be bypassed via a gsettings key. You can use
