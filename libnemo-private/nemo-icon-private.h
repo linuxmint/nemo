@@ -185,6 +185,11 @@ struct NemoIconContainerDetails {
 	gboolean skip_rename_on_release;
 	NemoIcon *double_click_icon[2]; /* Both clicks in a double click need to be on the same icon */
 
+	/* Click-to-rename waits for the double-click time before it starts renaming,
+	 * so that the first click of a double-click does not trigger it. */
+	NemoIcon *click_to_rename_icon;
+	guint click_to_rename_timeout_id;
+
 	NemoIcon *range_selection_base_icon;
 	/* DnD info. */
 	NemoIconDndInfo *dnd_info;

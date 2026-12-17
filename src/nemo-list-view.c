@@ -125,6 +125,11 @@ struct NemoListViewDetails {
 
     gboolean click_to_rename;
 
+    /* Click-to-rename waits for the double-click time before it starts renaming,
+     * so that the first click of a double-click does not trigger it. */
+    NemoFile *click_to_rename_file;
+    guint click_to_rename_timeout_id;
+
     GList *current_selection;
     gint current_selection_count;
 
@@ -432,6 +437,68 @@ button_event_modifies_selection (GdkEventButton *event)
 }
 
 static void
+cancel_click_to_rename (NemoListView *view)
+{
+    if (view->details->click_to_rename_timeout_id != 0) {
+        g_source_remove (view->details->click_to_rename_timeout_id);
+        view->details->click_to_rename_timeout_id = 0;
+    }
+
+    g_clear_pointer (&view->details->click_to_rename_file, nemo_file_unref);
+}
+
+static gboolean
+click_to_rename_timeout_cb (gpointer user_data)
+{
+    NemoListView *view = NEMO_LIST_VIEW (user_data);
+    NemoFile *file = view->details->click_to_rename_file;
+    GList *selection;
+
+    view->details->click_to_rename_timeout_id = 0;
+    view->details->click_to_rename_file = NULL;
+
+    /* Only rename if the file is still the only selected one. */
+    selection = nemo_list_view_get_selection (NEMO_VIEW (view));
+
+    if (selection != NULL && selection->next == NULL && selection->data == file &&
+        view->details->editable_widget == NULL) {
+        nemo_list_view_start_renaming_file (NEMO_VIEW (view),
+                                            file,
+                                            nemo_file_is_directory (file));
+    }
+
+    nemo_file_list_free (selection);
+    nemo_file_unref (file);
+
+    return G_SOURCE_REMOVE;
+}
+
+/* Start renaming @file once the double-click time has elapsed without any
+ * further click or key press. Starting right away would turn the first click
+ * of a double-click on the name of a selected file into a rename. */
+static void
+schedule_click_to_rename (NemoListView *view,
+                          NemoFile     *file)
+{
+    gint double_click_time;
+
+    cancel_click_to_rename (view);
+
+    g_object_get (G_OBJECT (gtk_widget_get_settings (GTK_WIDGET (view))),
+                  "gtk-double-click-time", &double_click_time,
+                  NULL);
+
+    view->details->click_to_rename_file = nemo_file_ref (file);
+    /* Lower priority than input events, so that a click which is already
+     * queued gets handled (and cancels this) before the timeout runs. */
+    view->details->click_to_rename_timeout_id = g_timeout_add_full (GDK_PRIORITY_EVENTS + 10,
+                                                                    double_click_time,
+                                                                    click_to_rename_timeout_cb,
+                                                                    view,
+                                                                    NULL);
+}
+
+static void
 nemo_list_view_did_not_drag (NemoListView *view,
 				 GdkEventButton *event)
 {
@@ -467,9 +534,7 @@ nemo_list_view_did_not_drag (NemoListView *view,
 
         if (view->details->rename_on_release) {
             NemoFile *file = nemo_list_model_file_for_path (view->details->model, path);
-            nemo_list_view_start_renaming_file (NEMO_VIEW (view),
-                                                file,
-                                                nemo_file_is_directory (file));
+            schedule_click_to_rename (view, file);
             nemo_file_unref (file);
             view->details->rename_on_release = FALSE;
         }
@@ -1107,6 +1172,10 @@ button_press_callback (GtkWidget *widget, GdkEventButton *event, gpointer callba
 	selection = gtk_tree_view_get_selection (tree_view);
 	blank_click = FALSE;
 
+	/* Any new click cancels a pending click-to-rename. If this is the second
+	 * click of a double-click, the item gets activated instead. */
+	cancel_click_to_rename (view);
+
 	/* Don't handle extra mouse buttons here */
 	if (event->button > 5) {
 		return GDK_EVENT_PROPAGATE;
@@ -1483,6 +1552,8 @@ key_press_callback (GtkWidget *widget, GdkEventKey *event, gpointer callback_dat
 	view = NEMO_VIEW (callback_data);
 	handled = FALSE;
 
+	cancel_click_to_rename (NEMO_LIST_VIEW (view));
+
     if (event->keyval == GDK_KEY_slash ||
         event->keyval == GDK_KEY_KP_Divide ||
         event->keyval == GDK_KEY_asciitilde) {
@@ -1745,6 +1816,12 @@ cell_renderer_editing_canceled (GtkCellRendererText *cell,
 {
     view->details->editable_widget = NULL;
 	nemo_view_set_is_renaming (NEMO_VIEW (view), FALSE);
+
+	/* We're done editing - make the filename-cells readonly again. */
+	g_object_set (G_OBJECT (view->details->file_name_cell),
+		      "editable", FALSE,
+		      NULL);
+
 	nemo_view_unfreeze_updates (NEMO_VIEW (view));
 }
 
@@ -2327,6 +2404,14 @@ focus_in_event_callback (GtkWidget *widget, GdkEventFocus *event, gpointer user_
 	return FALSE;
 }
 
+static gboolean
+focus_out_event_callback (GtkWidget *widget, GdkEventFocus *event, gpointer user_data)
+{
+	cancel_click_to_rename (NEMO_LIST_VIEW (user_data));
+
+	return FALSE;
+}
+
 static void
 prioritize_visible_files (NemoListView *view)
 {
@@ -2652,6 +2737,9 @@ create_and_set_up_tree_view (NemoListView *view)
 
     	g_signal_connect_object (view->details->tree_view, "focus_in_event",
 				 G_CALLBACK(focus_in_event_callback), view, 0);
+
+	g_signal_connect_object (view->details->tree_view, "focus_out_event",
+				 G_CALLBACK(focus_out_event_callback), view, 0);
 
     g_signal_connect (view->details->tree_view, "realize", G_CALLBACK (on_treeview_realized), view);
     g_signal_connect (view->details->tree_view, "size-allocate", G_CALLBACK (on_size_allocation_changed), view);
@@ -3171,6 +3259,8 @@ nemo_list_view_clear (NemoView *view)
         g_source_remove (list_view->details->update_visible_icons_id);
         list_view->details->update_visible_icons_id = 0;
     }
+
+    cancel_click_to_rename (list_view);
 
     tree_selection = gtk_tree_view_get_selection (list_view->details->tree_view);
 
@@ -3969,6 +4059,8 @@ nemo_list_view_start_renaming_file (NemoView *view,
 
 	list_view = NEMO_LIST_VIEW (view);
 
+	cancel_click_to_rename (list_view);
+
 	/* Select all if we are in renaming mode already */
 	if (list_view->details->file_name_column && list_view->details->editable_widget) {
 		gtk_editable_select_region (GTK_EDITABLE (list_view->details->editable_widget),
@@ -4184,6 +4276,8 @@ nemo_list_view_dispose (GObject *object)
 		g_source_remove (list_view->details->renaming_file_activate_timeout);
 		list_view->details->renaming_file_activate_timeout = 0;
 	}
+
+	cancel_click_to_rename (list_view);
 
     if (list_view->details->update_visible_icons_id > 0) {
         g_source_remove (list_view->details->update_visible_icons_id);
