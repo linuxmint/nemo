@@ -2672,6 +2672,38 @@ filename_cell_data_func (GtkTreeViewColumn *column,
 /* Fork addition: bottom-align the file icon on group-header rows so it
  * sits beside the filename (below the header line), not beside the
  * group label. */
+static gboolean
+list_view_row_has_group_header (NemoListView *view, GtkTreeModel *model, GtkTreeIter *iter)
+{
+    NemoFile *file = NULL;
+    gint bucket;
+    gboolean has_header = FALSE;
+    GtkTreeIter prev;
+
+    if (!g_settings_get_boolean (nemo_list_view_preferences, "group-by-date")) {
+        return FALSE;
+    }
+    gtk_tree_model_get (model, iter, NEMO_LIST_MODEL_FILE_COLUMN, &file, -1);
+    if (file == NULL) {
+        return FALSE;
+    }
+    bucket = nemo_list_model_date_bucket_for_time (nemo_file_get_mtime (file));
+    nemo_file_unref (file);
+
+    has_header = TRUE;
+    prev = *iter;
+    if (gtk_tree_model_iter_previous (model, &prev)) {
+        NemoFile *pfile = NULL;
+
+        gtk_tree_model_get (model, &prev, NEMO_LIST_MODEL_FILE_COLUMN, &pfile, -1);
+        if (pfile != NULL) {
+            has_header = (nemo_list_model_date_bucket_for_time (nemo_file_get_mtime (pfile)) != bucket);
+            nemo_file_unref (pfile);
+        }
+    }
+    return has_header;
+}
+
 static void
 filename_icon_data_func (GtkTreeViewColumn *column,
                          GtkCellRenderer   *renderer,
@@ -2688,29 +2720,26 @@ filename_icon_data_func (GtkTreeViewColumn *column,
         cairo_surface_destroy (surface);
     }
 
-    if (g_settings_get_boolean (nemo_list_view_preferences, "group-by-date")) {
-        NemoFile *file = NULL;
-
-        gtk_tree_model_get (model, iter, NEMO_LIST_MODEL_FILE_COLUMN, &file, -1);
-        if (file != NULL) {
-            gint bucket = nemo_list_model_date_bucket_for_time (nemo_file_get_mtime (file));
-            GtkTreeIter prev = *iter;
-
-            has_header = TRUE;
-            if (gtk_tree_model_iter_previous (model, &prev)) {
-                NemoFile *pfile = NULL;
-
-                gtk_tree_model_get (model, &prev, NEMO_LIST_MODEL_FILE_COLUMN, &pfile, -1);
-                if (pfile != NULL) {
-                    has_header = (nemo_list_model_date_bucket_for_time (nemo_file_get_mtime (pfile)) != bucket);
-                    nemo_file_unref (pfile);
-                }
-            }
-            nemo_file_unref (file);
-        }
-    }
+    has_header = list_view_row_has_group_header (view, model, iter);
 
     gtk_cell_renderer_set_alignment (renderer, 0.5, has_header ? 1.0 : 0.5);
+}
+
+/* Fork addition: bottom-align detail columns (Size/Type/Date) on
+ * group-header rows, like the icon cell, so their text sits beside
+ * the filename below the header line instead of mid-row. */
+static void
+list_view_other_column_data_func (GtkTreeViewColumn *column,
+                                  GtkCellRenderer   *renderer,
+                                  GtkTreeModel      *model,
+                                  GtkTreeIter       *iter,
+                                  NemoListView      *view)
+{
+    gdouble xalign = 0.0;
+    gboolean has_header = list_view_row_has_group_header (view, model, iter);
+
+    g_object_get (renderer, "xalign", &xalign, NULL);
+    gtk_cell_renderer_set_alignment (renderer, xalign, has_header ? 1.0 : 0.5);
 }
 
 static gboolean
@@ -3283,6 +3312,9 @@ create_and_set_up_tree_view (NemoListView *view)
                                                  "text", column_num,
                                                  "weight", NEMO_LIST_MODEL_TEXT_WEIGHT_COLUMN,
                                                  NULL);
+            gtk_tree_view_column_set_cell_data_func (column, cell,
+                                                     (GtkTreeCellDataFunc) list_view_other_column_data_func,
+                                                     view, NULL);
 
             gtk_tree_view_append_column (view->details->tree_view, column);
             gtk_tree_view_column_set_min_width (column, 30);
