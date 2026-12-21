@@ -89,6 +89,10 @@ struct NemoListModelDetails {
     gboolean expansion_enabled;
 
     gboolean filter_active;
+
+    /* Fork addition: date grouping */
+    gboolean group_by_date;
+    GHashTable *collapsed_groups; /* bucket (direct pointer) -> TRUE */
 };
 
 typedef struct {
@@ -194,6 +198,8 @@ nemo_list_model_ptr_to_iter (NemoListModel *model, GSequenceIter *ptr, GtkTreeIt
 	}
 }
 
+static gboolean model_entry_is_hidden (NemoListModel *model, GSequenceIter *iter);
+
 static gboolean
 nemo_list_model_get_iter (GtkTreeModel *tree_model, GtkTreeIter *iter, GtkTreePath *path)
 {
@@ -210,11 +216,35 @@ nemo_list_model_get_iter (GtkTreeModel *tree_model, GtkTreeIter *iter, GtkTreePa
 	for (d = 0; d < gtk_tree_path_get_depth (path); d++) {
 		i = gtk_tree_path_get_indices (path)[d];
 
-		if (files == NULL || i >= g_sequence_get_length (files)) {
+		if (files == NULL) {
 			return FALSE;
 		}
 
-		ptr = g_sequence_get_iter_at_pos (files, i);
+		if (d == 0 && model->details->group_by_date) {
+			gint visible_idx = 0;
+			GSequenceIter *scan;
+
+			ptr = NULL;
+			for (scan = g_sequence_get_begin_iter (files);
+			     !g_sequence_iter_is_end (scan);
+			     scan = g_sequence_iter_next (scan)) {
+				if (!model_entry_is_hidden (model, scan)) {
+					if (visible_idx == i) {
+						ptr = scan;
+						break;
+					}
+					visible_idx++;
+				}
+			}
+			if (ptr == NULL) {
+				return FALSE;
+			}
+		} else {
+			if (i >= g_sequence_get_length (files)) {
+				return FALSE;
+			}
+			ptr = g_sequence_get_iter_at_pos (files, i);
+		}
 		file_entry = g_sequence_get (ptr);
 		files = file_entry->files;
 	}
@@ -222,6 +252,330 @@ nemo_list_model_get_iter (GtkTreeModel *tree_model, GtkTreeIter *iter, GtkTreePa
 	nemo_list_model_ptr_to_iter (model, ptr, iter);
 
 	return TRUE;
+}
+
+
+/* Fork addition: Windows Explorer-style date buckets, shared by the
+ * model (row hiding for collapsible groups) and the list view
+ * (group header labels). Buckets: 0 Today, 1 Yesterday, 2 Earlier
+ * this week, 3 Last week, 4 Earlier this month, 5 Last month,
+ * 6 Earlier this year, 7 Last year, 8 A long time ago, 9 Unknown. */
+gint
+nemo_list_model_date_bucket_for_time (time_t t)
+{
+    GDateTime *now, *dt;
+    GDate *now_date, *file_date;
+    gint diff_days, bucket;
+
+    if (t == (time_t) -1) {
+        return 9;
+    }
+
+    now = g_date_time_new_now_local ();
+    dt = g_date_time_new_from_unix_local ((gint64) t);
+    now_date = g_date_new ();
+    g_date_set_dmy (now_date, g_date_time_get_day_of_month (now), g_date_time_get_month (now), g_date_time_get_year (now));
+    file_date = g_date_new ();
+    g_date_set_dmy (file_date, g_date_time_get_day_of_month (dt), g_date_time_get_month (dt), g_date_time_get_year (dt));
+    diff_days = (gint) g_date_get_julian (now_date) - (gint) g_date_get_julian (file_date);
+
+    if (diff_days <= 0) {
+        bucket = 0;
+    } else if (diff_days == 1) {
+        bucket = 1;
+    } else if (g_date_time_get_year (dt) == g_date_time_get_year (now) &&
+               g_date_time_get_week_of_year (dt) == g_date_time_get_week_of_year (now)) {
+        bucket = 2;
+    } else {
+        GDateTime *now_ws, *file_ws;
+        gint dow_now = g_date_time_get_day_of_week (now);
+        gint dow_file = g_date_time_get_day_of_week (dt);
+        gint since_sun_now = (dow_now == 7) ? 0 : dow_now;
+        gint since_sun_file = (dow_file == 7) ? 0 : dow_file;
+
+        now_ws = g_date_time_add_days (now, -since_sun_now);
+        file_ws = g_date_time_add_days (dt, -since_sun_file);
+
+        if (g_date_time_get_year (file_ws) == g_date_time_get_year (now_ws) &&
+            g_date_time_get_week_of_year (file_ws) == g_date_time_get_week_of_year (now_ws) - 1) {
+            bucket = 3;
+        } else if (g_date_time_get_year (dt) == g_date_time_get_year (now) &&
+                   g_date_time_get_month (dt) == g_date_time_get_month (now)) {
+            bucket = 4;
+        } else if ((g_date_time_get_year (dt) == g_date_time_get_year (now) && g_date_time_get_month (dt) == g_date_time_get_month (now) - 1) ||
+                   (g_date_time_get_month (now) == 1 && g_date_time_get_year (dt) == g_date_time_get_year (now) - 1 && g_date_time_get_month (dt) == 12)) {
+            bucket = 5;
+        } else if (g_date_time_get_year (dt) == g_date_time_get_year (now)) {
+            bucket = 6;
+        } else if (g_date_time_get_year (dt) == g_date_time_get_year (now) - 1) {
+            bucket = 7;
+        } else {
+            bucket = 8;
+        }
+        g_date_time_unref (now_ws);
+        g_date_time_unref (file_ws);
+    }
+
+    g_date_free (now_date);
+    g_date_free (file_date);
+    g_date_time_unref (now);
+    g_date_time_unref (dt);
+
+    return bucket;
+}
+
+static gint
+model_bucket_for_entry (FileEntry *entry)
+{
+    if (entry == NULL || entry->file == NULL) {
+        return 9;
+    }
+    return nemo_list_model_date_bucket_for_time (nemo_file_get_mtime (entry->file));
+}
+
+/* A top-level entry is hidden when grouping is on, its bucket is
+ * collapsed, and it is not the first entry of that bucket. */
+static gboolean
+model_entry_is_hidden (NemoListModel *model, GSequenceIter *iter)
+{
+    FileEntry *entry;
+    GSequenceIter *prev;
+    gint bucket;
+
+    if (!model->details->group_by_date || model->details->collapsed_groups == NULL) {
+        return FALSE;
+    }
+    if (g_sequence_iter_is_end (iter) || g_sequence_iter_is_begin (iter)) {
+        return FALSE;
+    }
+
+    entry = g_sequence_get (iter);
+    if (entry == NULL || entry->parent != NULL) {
+        return FALSE;
+    }
+
+    bucket = model_bucket_for_entry (entry);
+    if (!g_hash_table_contains (model->details->collapsed_groups, GINT_TO_POINTER (bucket))) {
+        return FALSE;
+    }
+
+    prev = g_sequence_iter_prev (iter);
+    return model_bucket_for_entry (g_sequence_get (prev)) == bucket;
+}
+
+static gboolean
+model_entry_is_collapsed_first (NemoListModel *model, GSequenceIter *iter)
+{
+    FileEntry *entry;
+    gint bucket;
+
+    if (!model->details->group_by_date || model->details->collapsed_groups == NULL) {
+        return FALSE;
+    }
+    if (g_sequence_iter_is_end (iter)) {
+        return FALSE;
+    }
+    entry = g_sequence_get (iter);
+    if (entry == NULL || entry->parent != NULL) {
+        return FALSE;
+    }
+    bucket = model_bucket_for_entry (entry);
+    if (!g_hash_table_contains (model->details->collapsed_groups, GINT_TO_POINTER (bucket))) {
+        return FALSE;
+    }
+    if (g_sequence_iter_is_begin (iter)) {
+        return TRUE;
+    }
+    return model_bucket_for_entry (g_sequence_get (g_sequence_iter_prev (iter))) != bucket;
+}
+
+static GSequenceIter *
+model_first_visible (NemoListModel *model, GSequence *files)
+{
+    GSequenceIter *iter;
+
+    if (files == NULL) {
+        return NULL;
+    }
+    iter = g_sequence_get_begin_iter (files);
+    while (!g_sequence_iter_is_end (iter) && model_entry_is_hidden (model, iter)) {
+        iter = g_sequence_iter_next (iter);
+    }
+    return iter;
+}
+
+static GSequenceIter *
+model_next_visible (NemoListModel *model, GSequenceIter *iter)
+{
+    iter = g_sequence_iter_next (iter);
+    while (!g_sequence_iter_is_end (iter) && model_entry_is_hidden (model, iter)) {
+        iter = g_sequence_iter_next (iter);
+    }
+    return iter;
+}
+
+static gint
+model_visible_index (NemoListModel *model, GSequenceIter *target)
+{
+    GSequenceIter *iter;
+    gint idx = 0;
+
+    for (iter = g_sequence_get_begin_iter (model->details->files);
+         !g_sequence_iter_is_end (iter) && iter != target;
+         iter = g_sequence_iter_next (iter)) {
+        if (!model_entry_is_hidden (model, iter)) {
+            idx++;
+        }
+    }
+    return idx;
+}
+
+gboolean
+nemo_list_model_is_group_collapsed (NemoListModel *model, gint bucket)
+{
+    g_return_val_if_fail (NEMO_IS_LIST_MODEL (model), FALSE);
+    if (model->details->collapsed_groups == NULL) {
+        return FALSE;
+    }
+    return g_hash_table_contains (model->details->collapsed_groups, GINT_TO_POINTER (bucket));
+}
+
+void
+nemo_list_model_set_group_collapsed (NemoListModel *model, gint bucket, gboolean collapsed)
+{
+    GSequenceIter *iter;
+    GList *paths = NULL, *l;
+    GtkTreeIter *first_iter = NULL;
+
+    g_return_if_fail (NEMO_IS_LIST_MODEL (model));
+    if (!model->details->group_by_date) {
+        return;
+    }
+    if (nemo_list_model_is_group_collapsed (model, bucket) == collapsed) {
+        return;
+    }
+
+    if (collapsed) {
+        gint idx = 0;
+
+        /* Collect visible indices of rows to hide (all but first in bucket) */
+        for (iter = g_sequence_get_begin_iter (model->details->files);
+             !g_sequence_iter_is_end (iter);
+             iter = g_sequence_iter_next (iter)) {
+            FileEntry *entry = g_sequence_get (iter);
+
+            if (entry != NULL && entry->parent == NULL && !model_entry_is_hidden (model, iter)) {
+                if (model_bucket_for_entry (entry) == bucket) {
+                    if (first_iter == NULL) {
+                        GtkTreeIter *fi = g_new (GtkTreeIter, 1);
+                        nemo_list_model_ptr_to_iter (model, iter, fi);
+                        first_iter = fi;
+                    } else {
+                        paths = g_list_prepend (paths, gtk_tree_path_new_from_indices (idx, -1));
+                    }
+                }
+                idx++;
+            }
+        }
+
+        g_hash_table_add (model->details->collapsed_groups, GINT_TO_POINTER (bucket));
+
+        /* paths are in descending index order (prepended) */
+        for (l = paths; l != NULL; l = l->next) {
+            gtk_tree_model_row_deleted (GTK_TREE_MODEL (model), (GtkTreePath *) l->data);
+        }
+        if (first_iter != NULL) {
+            GtkTreePath *fp = gtk_tree_model_get_path (GTK_TREE_MODEL (model), first_iter);
+            if (fp != NULL) {
+                gtk_tree_model_row_changed (GTK_TREE_MODEL (model), fp, first_iter);
+                gtk_tree_path_free (fp);
+            }
+        }
+    } else {
+        g_hash_table_remove (model->details->collapsed_groups, GINT_TO_POINTER (bucket));
+
+        for (iter = g_sequence_get_begin_iter (model->details->files);
+             !g_sequence_iter_is_end (iter);
+             iter = g_sequence_iter_next (iter)) {
+            FileEntry *entry = g_sequence_get (iter);
+
+            if (entry != NULL && entry->parent == NULL && model_bucket_for_entry (entry) == bucket) {
+                GtkTreeIter ti;
+
+                if (first_iter == NULL) {
+                    first_iter = g_new (GtkTreeIter, 1);
+                    nemo_list_model_ptr_to_iter (model, iter, first_iter);
+                } else {
+                    GtkTreePath *path;
+
+                    nemo_list_model_ptr_to_iter (model, iter, &ti);
+                    path = gtk_tree_model_get_path (GTK_TREE_MODEL (model), &ti);
+                    if (path != NULL) {
+                        gtk_tree_model_row_inserted (GTK_TREE_MODEL (model), path, &ti);
+                        gtk_tree_path_free (path);
+                    }
+                }
+            }
+        }
+        if (first_iter != NULL) {
+            GtkTreePath *fp = gtk_tree_model_get_path (GTK_TREE_MODEL (model), first_iter);
+            if (fp != NULL) {
+                gtk_tree_model_row_changed (GTK_TREE_MODEL (model), fp, first_iter);
+                gtk_tree_path_free (fp);
+            }
+        }
+    }
+
+    g_list_free_full (paths, (GDestroyNotify) gtk_tree_path_free);
+    g_free (first_iter);
+}
+
+void
+nemo_list_model_set_group_by_date (NemoListModel *model, gboolean enabled)
+{
+    GSequenceIter *iter;
+    GList *hidden_iters = NULL, *l;
+
+    g_return_if_fail (NEMO_IS_LIST_MODEL (model));
+    if (model->details->group_by_date == enabled) {
+        return;
+    }
+
+    if (!enabled && model->details->collapsed_groups != NULL &&
+        g_hash_table_size (model->details->collapsed_groups) > 0) {
+        for (iter = g_sequence_get_begin_iter (model->details->files);
+             !g_sequence_iter_is_end (iter);
+             iter = g_sequence_iter_next (iter)) {
+            if (model_entry_is_hidden (model, iter)) {
+                hidden_iters = g_list_append (hidden_iters, iter);
+            }
+        }
+
+        g_hash_table_remove_all (model->details->collapsed_groups);
+        model->details->group_by_date = FALSE;
+
+        for (l = hidden_iters; l != NULL; l = l->next) {
+            GtkTreeIter ti;
+            GtkTreePath *path;
+
+            nemo_list_model_ptr_to_iter (model, (GSequenceIter *) l->data, &ti);
+            path = gtk_tree_model_get_path (GTK_TREE_MODEL (model), &ti);
+            if (path != NULL) {
+                gtk_tree_model_row_inserted (GTK_TREE_MODEL (model), path, &ti);
+                gtk_tree_path_free (path);
+            }
+        }
+        g_list_free (hidden_iters);
+    } else {
+        model->details->group_by_date = enabled;
+    }
+}
+
+gboolean
+nemo_list_model_get_group_by_date (NemoListModel *model)
+{
+    g_return_val_if_fail (NEMO_IS_LIST_MODEL (model), FALSE);
+    return model->details->group_by_date;
 }
 
 static GtkTreePath *
@@ -245,8 +599,12 @@ nemo_list_model_get_path (GtkTreeModel *tree_model, GtkTreeIter *iter)
 	path = gtk_tree_path_new ();
 	ptr = iter->user_data;
 	while (ptr != NULL) {
-		gtk_tree_path_prepend_index (path, g_sequence_iter_get_position (ptr));
 		file_entry = g_sequence_get (ptr);
+		if (file_entry->parent == NULL && model->details->group_by_date) {
+			gtk_tree_path_prepend_index (path, model_visible_index (model, ptr));
+		} else {
+			gtk_tree_path_prepend_index (path, g_sequence_iter_get_position (ptr));
+		}
 		if (file_entry->parent != NULL) {
 			ptr = file_entry->parent->ptr;
 		} else {
@@ -300,6 +658,11 @@ nemo_list_model_get_value (GtkTreeModel *tree_model, GtkTreeIter *iter, int colu
 	file_entry = g_sequence_get (iter->user_data);
 	file = file_entry->file;
     parent_file = file_entry->parent ? file_entry->parent->file : NULL;
+	{
+		/* declared below via goto-free block: see collapsed_first usage */
+	}
+
+	gboolean collapsed_first = model_entry_is_collapsed_first (model, iter->user_data);
 
 	switch (column) {
 	case NEMO_LIST_MODEL_FILE_COLUMN:
@@ -321,7 +684,7 @@ nemo_list_model_get_value (GtkTreeModel *tree_model, GtkTreeIter *iter, int colu
 	case NEMO_LIST_MODEL_LARGEST_ICON_COLUMN:
 		g_value_init (value, CAIRO_GOBJECT_TYPE_SURFACE);
 
-		if (file != NULL) {
+		if (file != NULL && !collapsed_first) {
             NemoFileIconFlags flags;
             cairo_surface_t *surface;
             int icon_size, icon_scale;
@@ -462,7 +825,9 @@ nemo_list_model_get_value (GtkTreeModel *tree_model, GtkTreeIter *iter, int colu
 			g_object_get (nemo_column,
 				      "attribute_q", &attribute,
 				      NULL);
-			if (file != NULL) {
+			if (file != NULL && collapsed_first) {
+				g_value_take_string (value, g_strdup (""));
+			} else if (file != NULL) {
                 if (attribute == attribute_search_result_count_q) {
                     str = nemo_file_get_search_result_count_as_string (file, (gpointer) model->details->view_dir);
                 } else {
@@ -491,7 +856,7 @@ nemo_list_model_iter_next (GtkTreeModel *tree_model, GtkTreeIter *iter)
 
 	g_return_val_if_fail (model->details->stamp == iter->stamp, FALSE);
 
-	iter->user_data = g_sequence_iter_next (iter->user_data);
+	iter->user_data = model_next_visible (model, iter->user_data);
 
 	return !g_sequence_iter_is_end (iter->user_data);
 }
@@ -517,6 +882,10 @@ nemo_list_model_iter_children (GtkTreeModel *tree_model, GtkTreeIter *iter, GtkT
 	}
 
 	iter->stamp = model->details->stamp;
+	if (parent == NULL && model->details->group_by_date) {
+		iter->user_data = model_first_visible (model, files);
+		return !g_sequence_iter_is_end (iter->user_data);
+	}
 	iter->user_data = g_sequence_get_begin_iter (files);
 
 	return TRUE;
@@ -552,6 +921,20 @@ nemo_list_model_iter_n_children (GtkTreeModel *tree_model, GtkTreeIter *iter)
 		files = file_entry->files;
 	}
 
+	if (iter == NULL && model->details->group_by_date && files != NULL) {
+		GSequenceIter *scan;
+		gint count = 0;
+
+		for (scan = g_sequence_get_begin_iter (files);
+		     !g_sequence_iter_is_end (scan);
+		     scan = g_sequence_iter_next (scan)) {
+			if (!model_entry_is_hidden (model, scan)) {
+				count++;
+			}
+		}
+		return count;
+	}
+
 	return g_sequence_get_length (files);
 }
 
@@ -572,10 +955,31 @@ nemo_list_model_iter_nth_child (GtkTreeModel *tree_model, GtkTreeIter *iter, Gtk
 		files = model->details->files;
 	}
 
-	child = g_sequence_get_iter_at_pos (files, n);
+	if (parent == NULL && model->details->group_by_date) {
+		gint visible_idx = 0;
+		GSequenceIter *scan;
 
-	if (g_sequence_iter_is_end (child)) {
-		return FALSE;
+		child = NULL;
+		for (scan = g_sequence_get_begin_iter (files);
+		     !g_sequence_iter_is_end (scan);
+		     scan = g_sequence_iter_next (scan)) {
+			if (!model_entry_is_hidden (model, scan)) {
+				if (visible_idx == n) {
+					child = scan;
+					break;
+				}
+				visible_idx++;
+			}
+		}
+		if (child == NULL) {
+			return FALSE;
+		}
+	} else {
+		child = g_sequence_get_iter_at_pos (files, n);
+
+		if (g_sequence_iter_is_end (child)) {
+			return FALSE;
+		}
 	}
 
 	iter->stamp = model->details->stamp;
@@ -1732,6 +2136,11 @@ nemo_list_model_finalize (GObject *object)
 		model->details->highlight_files = NULL;
 	}
 
+	if (model->details->collapsed_groups != NULL) {
+		g_hash_table_destroy (model->details->collapsed_groups);
+		model->details->collapsed_groups = NULL;
+	}
+
 	g_free (model->details);
 
 	G_OBJECT_CLASS (nemo_list_model_parent_class)->finalize (object);
@@ -1772,6 +2181,7 @@ nemo_list_model_init (NemoListModel *model)
 	model->details->stamp = g_random_int ();
 	model->details->sort_attribute = 0;
 	model->details->columns = g_ptr_array_new ();
+	model->details->collapsed_groups = g_hash_table_new (g_direct_hash, g_direct_equal);
 }
 
 static void

@@ -23,6 +23,7 @@
 */
 
 #include <gtk/gtk.h>
+#include <time.h>
 #include <gdk/gdk.h>
 #include <libnemo-private/nemo-file.h>
 #include <libnemo-private/nemo-directory.h>
@@ -144,6 +145,14 @@ void              nemo_list_model_set_expansion_enabled        (NemoListModel *m
 
 void              nemo_list_model_set_filter_active           (NemoListModel *model,
                                                                gboolean       active);
+gint              nemo_list_model_date_bucket_for_time        (time_t          t);
+void              nemo_list_model_set_group_by_date           (NemoListModel *model,
+                                                               gboolean         enabled);
+gboolean          nemo_list_model_is_group_collapsed          (NemoListModel *model,
+                                                               gint             bucket);
+void              nemo_list_model_set_group_collapsed         (NemoListModel *model,
+                                                               gint             bucket,
+                                                               gboolean         collapsed);
 gboolean          nemo_list_model_get_filter_active           (NemoListModel *model);
 
 #endif /* NEMO_LIST_MODEL_H */
