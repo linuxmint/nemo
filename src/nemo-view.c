@@ -6910,6 +6910,74 @@ action_copy_files_callback (GtkAction *action,
 	nemo_file_list_free (selection);
 }
 
+/* Fork addition (from Dolphin): copy selected files' paths as text to
+ * the clipboard, one per line, instead of copying the files themselves. */
+static void
+action_copy_path_callback (GtkAction *action,
+			   gpointer callback_data)
+{
+	NemoView *view;
+	GList *selection, *l;
+	GString *text;
+	gboolean relative;
+	gchar *current_dir;
+
+	view = NEMO_VIEW (callback_data);
+	relative = (g_strcmp0 (gtk_action_get_name (action), "Copy Relative Path") == 0);
+	current_dir = NULL;
+
+	if (relative) {
+		gchar *uri;
+
+		uri = nemo_window_slot_get_current_uri (view->details->slot);
+		if (uri != NULL) {
+			GFile *dir = g_file_new_for_uri (uri);
+
+			current_dir = g_file_get_path (dir);
+			g_object_unref (dir);
+			g_free (uri);
+		}
+	}
+
+	selection = nemo_view_get_selection_for_file_transfer (view);
+	text = g_string_new (NULL);
+
+	for (l = selection; l != NULL; l = l->next) {
+		NemoFile *file = l->data;
+		gchar *path = nemo_file_get_path (file);
+
+		if (path == NULL) {
+			path = nemo_file_get_uri (file);
+		} else if (relative && current_dir != NULL) {
+			gsize dir_len = strlen (current_dir);
+
+			if (g_str_has_prefix (path, current_dir) && path[dir_len] == '/') {
+				gchar *rel = g_strdup (path + dir_len + 1);
+
+				g_free (path);
+				path = rel;
+			}
+		}
+
+		if (text->len > 0) {
+			g_string_append_c (text, '\n');
+		}
+		g_string_append (text, path);
+		g_free (path);
+	}
+
+	nemo_file_list_free (selection);
+	g_free (current_dir);
+
+	if (text->len > 0) {
+		gtk_clipboard_set_text (nemo_clipboard_get (GTK_WIDGET (view)), text->str, -1);
+		nemo_window_slot_set_status (view->details->slot,
+					     _("Copied path(s) to clipboard"), NULL, FALSE);
+	}
+
+	g_string_free (text, TRUE);
+}
+
 static void
 move_copy_selection_to_next_pane (NemoView *view,
 				  int copy_action)
@@ -8459,6 +8527,14 @@ static const GtkActionEntry directory_view_entries[] = {
   /* label, accelerator */       N_("_Copy"), "<control>C",
   /* tooltip */                  N_("Prepare the selected files to be copied with a Paste command"),
 				 G_CALLBACK (action_copy_files_callback) },
+  /* name, stock id */         { "Copy Path", NULL,
+  /* label, accelerator */       N_("Copy _Path"), "<control><shift>C",
+  /* tooltip */                  N_("Copy the path of the selected files to the clipboard"),
+ 				 G_CALLBACK (action_copy_path_callback) },
+  /* name, stock id */         { "Copy Relative Path", NULL,
+  /* label, accelerator */       N_("Copy _Relative Path"), NULL,
+  /* tooltip */                  N_("Copy the path of the selected files relative to the current folder"),
+ 				 G_CALLBACK (action_copy_path_callback) },
   /* name, stock id */         { "Paste", "xsi-edit-paste-symbolic",
   /* label, accelerator */       N_("_Paste"), "<control>V",
   /* tooltip */                  N_("Move or copy files previously selected by a Cut or Copy command"),
