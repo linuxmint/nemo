@@ -109,7 +109,7 @@
       <summary>During drag-and-drop operations, automatically expand rows when hovering them briefly</summary>
     </key>
     <key name="show-location-entry" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Show the location entry by default</summary>
       <description>If set to true, then Nemo browser windows will show a textual input entry for the location toolbar.</description>
     </key>
@@ -129,7 +129,7 @@
       <description>If set to true, then Nemo browser windows will show the button.</description>
     </key>
     <key type="b" name="show-reload-icon-toolbar">
-      <default>false</default>
+      <default>true</default>
       <summary>Show refresh button in nemo toolbar</summary>
       <description>If set to true, then Nemo browser windows will show the button.</description>
     </key>
@@ -144,7 +144,7 @@
       <description>If set to true, then Nemo browser windows will show the button.</description>
     </key>
     <key type="b" name="show-computer-icon-toolbar">
-      <default>false</default>
+      <default>true</default>
       <summary>Show Computer button in nemo toolbar</summary>
       <description>If set to true, then Nemo browser windows will show the button.</description>
     </key>
@@ -309,7 +309,7 @@
         <alias value='compact_view' target='compact-view'/>
         <alias value='list_view' target='list-view'/>
       </aliases>
-      <default>'icon-view'</default>
+      <default>'list-view'</default>
       <summary>Default folder viewer</summary>
       <description>When a folder is visited this viewer is used unless you have selected another view for that particular folder. Possible values are "list-view", "icon-view" and "compact-view".</description>
     </key>
@@ -334,7 +334,7 @@
       <description>If set to true, then hidden files are shown by default in the file manager.  Hidden files are either dotfiles, listed in the folder's .hidden file or backup files ending with a tilde (~).</description>
     </key>
     <key name="show-full-path-titles" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Whether to show the full path of the current view in the title bar and tab bars</summary>
       <description>If set to true, will show the normal title of a window or tab, followed by the full path to that location in parentheses.</description>
     </key>
@@ -548,6 +548,11 @@
     <key name="enable-folder-expansion" type="b">
       <default>false</default>
       <summary>If true, allow folders with content to be expanded in the current view.</summary>
+    </key>
+    <key name="group-by-date" type="b">
+      <default>false</default>
+      <summary>Fork addition: group list-view rows by modification date.</summary>
+      <description>If true, list view is sorted by modification date (newest first) and a separator is drawn between rows from different days, like Dolphin's grouped view.</description>
     </key>
   </schema>
 

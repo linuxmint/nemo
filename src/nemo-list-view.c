@@ -2234,6 +2234,283 @@ apply_columns_settings (NemoListView *list_view,
     g_list_free (view_columns);
 }
 
+
+/* Fork addition: cell renderer that draws a Dolphin/Explorer-style
+ * group header (Today, Yesterday, ...) above the first row of each
+ * date group in list view. The header text is supplied per-row by
+ * filename_cell_data_func via the "group-header" property. */
+typedef struct {
+    GtkCellRendererText parent;
+    gchar *group_header;
+    gboolean group_collapsed;
+} NemoGroupCellRenderer;
+
+typedef struct {
+    GtkCellRendererTextClass parent_class;
+} NemoGroupCellRendererClass;
+
+G_DEFINE_TYPE (NemoGroupCellRenderer, nemo_group_cell_renderer, GTK_TYPE_CELL_RENDERER_TEXT)
+
+#define NEMO_GROUP_CELL_RENDERER(obj) (G_TYPE_CHECK_INSTANCE_CAST ((obj), nemo_group_cell_renderer_get_type (), NemoGroupCellRenderer))
+
+enum {
+    PROP_GROUP_HEADER = 1,
+    PROP_GROUP_COLLAPSED,
+    PROP_GROUP_LAST
+};
+
+#define GROUP_HEADER_HEIGHT 22
+
+static void
+nemo_group_cell_renderer_set_property (GObject *object,
+                                       guint prop_id,
+                                       const GValue *value,
+                                       GParamSpec *pspec)
+{
+    NemoGroupCellRenderer *self = NEMO_GROUP_CELL_RENDERER (object);
+
+    switch (prop_id) {
+        case PROP_GROUP_HEADER:
+            g_free (self->group_header);
+            self->group_header = g_value_dup_string (value);
+            break;
+        case PROP_GROUP_COLLAPSED:
+            self->group_collapsed = g_value_get_boolean (value);
+            break;
+        default:
+            G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+            break;
+    }
+}
+
+static void
+nemo_group_cell_renderer_get_property (GObject *object,
+                                       guint prop_id,
+                                       GValue *value,
+                                       GParamSpec *pspec)
+{
+    NemoGroupCellRenderer *self = NEMO_GROUP_CELL_RENDERER (object);
+
+    switch (prop_id) {
+        case PROP_GROUP_HEADER:
+            g_value_set_string (value, self->group_header);
+            break;
+        case PROP_GROUP_COLLAPSED:
+            g_value_set_boolean (value, self->group_collapsed);
+            break;
+        default:
+            G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+            break;
+    }
+}
+
+static void
+nemo_group_cell_renderer_get_preferred_height (GtkCellRenderer *cell,
+                                               GtkWidget *widget,
+                                               gint *minimum_height,
+                                               gint *natural_height)
+{
+    NemoGroupCellRenderer *self = NEMO_GROUP_CELL_RENDERER (cell);
+    gint min_h = 0, nat_h = 0;
+
+    if (GTK_CELL_RENDERER_CLASS (nemo_group_cell_renderer_parent_class)->get_preferred_height != NULL) {
+        GTK_CELL_RENDERER_CLASS (nemo_group_cell_renderer_parent_class)->get_preferred_height (cell, widget, &min_h, &nat_h);
+    }
+
+    if (self->group_header != NULL) {
+        min_h += GROUP_HEADER_HEIGHT;
+        nat_h += GROUP_HEADER_HEIGHT;
+    }
+
+    if (minimum_height != NULL) *minimum_height = min_h;
+    if (natural_height != NULL) *natural_height = nat_h;
+}
+
+static void
+nemo_group_cell_renderer_get_preferred_height_for_width (GtkCellRenderer *cell,
+                                                         GtkWidget *widget,
+                                                         gint width,
+                                                         gint *minimum_height,
+                                                         gint *natural_height)
+{
+    NemoGroupCellRenderer *self = NEMO_GROUP_CELL_RENDERER (cell);
+    gint min_h = 0, nat_h = 0;
+
+    if (GTK_CELL_RENDERER_CLASS (nemo_group_cell_renderer_parent_class)->get_preferred_height_for_width != NULL) {
+        GTK_CELL_RENDERER_CLASS (nemo_group_cell_renderer_parent_class)->get_preferred_height_for_width (cell, widget, width, &min_h, &nat_h);
+    } else if (GTK_CELL_RENDERER_CLASS (nemo_group_cell_renderer_parent_class)->get_preferred_height != NULL) {
+        GTK_CELL_RENDERER_CLASS (nemo_group_cell_renderer_parent_class)->get_preferred_height (cell, widget, &min_h, &nat_h);
+    }
+
+    if (self->group_header != NULL) {
+        min_h += GROUP_HEADER_HEIGHT;
+        nat_h += GROUP_HEADER_HEIGHT;
+    }
+
+    if (minimum_height != NULL) *minimum_height = min_h;
+    if (natural_height != NULL) *natural_height = nat_h;
+}
+
+static void
+nemo_group_cell_renderer_render (GtkCellRenderer *cell,
+                                 cairo_t *cr,
+                                 GtkWidget *widget,
+                                 const GdkRectangle *background_area,
+                                 const GdkRectangle *cell_area,
+                                 GtkCellRendererState flags)
+{
+    NemoGroupCellRenderer *self = NEMO_GROUP_CELL_RENDERER (cell);
+
+    if (self->group_header == NULL) {
+        GTK_CELL_RENDERER_CLASS (nemo_group_cell_renderer_parent_class)->render (cell, cr, widget, background_area, cell_area, flags);
+        return;
+    } else {
+        GtkAllocation shifted = *cell_area;
+        GtkStyleContext *ctx = gtk_widget_get_style_context (widget);
+        PangoLayout *layout;
+        PangoFontDescription *font_desc;
+        GdkRGBA color;
+        gint text_x = cell_area->x + 4;
+        gint text_y = cell_area->y + 4;
+
+        shifted.y += GROUP_HEADER_HEIGHT;
+        shifted.height -= GROUP_HEADER_HEIGHT;
+        if (shifted.height < 0) shifted.height = 0;
+
+        layout = gtk_widget_create_pango_layout (widget, self->group_header);
+        font_desc = pango_font_description_from_string ("Sans Bold 9");
+        pango_layout_set_font_description (layout, font_desc);
+        pango_font_description_free (font_desc);
+
+        gtk_style_context_save (ctx);
+        gtk_style_context_get_color (ctx, GTK_STATE_FLAG_INSENSITIVE, &color);
+        gdk_cairo_set_source_rgba (cr, &color);
+        gtk_render_layout (ctx, cr, text_x, text_y, layout);
+
+        /* Subtle separator line below header */
+        cairo_save (cr);
+        cairo_set_line_width (cr, 1.0);
+        color.alpha = 0.3;
+        gdk_cairo_set_source_rgba (cr, &color);
+        cairo_move_to (cr, cell_area->x, cell_area->y + GROUP_HEADER_HEIGHT - 2);
+        cairo_line_to (cr, cell_area->x + cell_area->width, cell_area->y + GROUP_HEADER_HEIGHT - 2);
+        cairo_stroke (cr);
+        cairo_restore (cr);
+
+        gtk_style_context_restore (ctx);
+        g_object_unref (layout);
+
+        GTK_CELL_RENDERER_CLASS (nemo_group_cell_renderer_parent_class)->render (cell, cr, widget, background_area, &shifted, flags);
+    }
+}
+
+static void
+nemo_group_cell_renderer_finalize (GObject *object)
+{
+    NemoGroupCellRenderer *self = NEMO_GROUP_CELL_RENDERER (object);
+
+    g_free (self->group_header);
+    G_OBJECT_CLASS (nemo_group_cell_renderer_parent_class)->finalize (object);
+}
+
+static void
+nemo_group_cell_renderer_class_init (NemoGroupCellRendererClass *class)
+{
+    GObjectClass *object_class = G_OBJECT_CLASS (class);
+    GtkCellRendererClass *cell_class = GTK_CELL_RENDERER_CLASS (class);
+
+    object_class->set_property = nemo_group_cell_renderer_set_property;
+    object_class->get_property = nemo_group_cell_renderer_get_property;
+    object_class->finalize = nemo_group_cell_renderer_finalize;
+    cell_class->get_preferred_height = nemo_group_cell_renderer_get_preferred_height;
+    cell_class->get_preferred_height_for_width = nemo_group_cell_renderer_get_preferred_height_for_width;
+    cell_class->render = nemo_group_cell_renderer_render;
+
+    g_object_class_install_property (object_class, PROP_GROUP_HEADER,
+        g_param_spec_string ("group-header", "Group header", "Group header text, or NULL",
+                             NULL, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+    g_object_class_install_property (object_class, PROP_GROUP_COLLAPSED,
+        g_param_spec_boolean ("group-collapsed", "Group collapsed", "Whether the group is collapsed",
+                              FALSE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+}
+
+static void
+nemo_group_cell_renderer_init (NemoGroupCellRenderer *self)
+{
+    self->group_header = NULL;
+    self->group_collapsed = FALSE;
+}
+
+/* Windows Explorer-style date buckets for group headers. Returns a
+ * bucket index and sets *label_out to a static (translatable) string. */
+static gint
+list_view_date_bucket (time_t t, const gchar **label_out)
+{
+    GDateTime *now, *dt;
+    GDate *now_date, *file_date;
+    gint diff_days, bucket;
+    const gchar *label;
+
+    if (t == (time_t) -1) {
+        *label_out = _("Unknown");
+        return 9;
+    }
+
+    now = g_date_time_new_now_local ();
+    dt = g_date_time_new_from_unix_local ((gint64) t);
+    now_date = g_date_new ();
+    g_date_set_dmy (now_date, g_date_time_get_day_of_month (now), g_date_time_get_month (now), g_date_time_get_year (now));
+    file_date = g_date_new ();
+    g_date_set_dmy (file_date, g_date_time_get_day_of_month (dt), g_date_time_get_month (dt), g_date_time_get_year (dt));
+    diff_days = (gint) g_date_get_julian (now_date) - (gint) g_date_get_julian (file_date);
+
+    if (diff_days <= 0) {
+        bucket = 0; label = _("Today");
+    } else if (diff_days == 1) {
+        bucket = 1; label = _("Yesterday");
+    } else if (g_date_time_get_year (dt) == g_date_time_get_year (now) &&
+               g_date_time_get_week_of_year (dt) == g_date_time_get_week_of_year (now)) {
+        bucket = 2; label = _("Earlier this week");
+    } else {
+        /* Week-start (Sunday) based last-week check */
+        GDateTime *now_week_start, *file_week_start;
+        gint dow_now = g_date_time_get_day_of_week (now); /* 1=Mon..7=Sun */
+        gint dow_file = g_date_time_get_day_of_week (dt);
+        gint days_since_sunday_now = (dow_now == 7) ? 0 : dow_now;
+        gint days_since_sunday_file = (dow_file == 7) ? 0 : dow_file;
+
+        now_week_start = g_date_time_add_days (now, -days_since_sunday_now);
+        file_week_start = g_date_time_add_days (dt, -days_since_sunday_file);
+
+        if (g_date_time_get_year (file_week_start) == g_date_time_get_year (now_week_start) &&
+            g_date_time_get_week_of_year (file_week_start) == g_date_time_get_week_of_year (now_week_start) - 1) {
+            bucket = 3; label = _("Last week");
+        } else if (g_date_time_get_year (dt) == g_date_time_get_year (now) &&
+                   g_date_time_get_month (dt) == g_date_time_get_month (now)) {
+            bucket = 4; label = _("Earlier this month");
+        } else if ((g_date_time_get_year (dt) == g_date_time_get_year (now) && g_date_time_get_month (dt) == g_date_time_get_month (now) - 1) ||
+                   (g_date_time_get_month (now) == 1 && g_date_time_get_year (dt) == g_date_time_get_year (now) - 1 && g_date_time_get_month (dt) == 12)) {
+            bucket = 5; label = _("Last month");
+        } else if (g_date_time_get_year (dt) == g_date_time_get_year (now)) {
+            bucket = 6; label = _("Earlier this year");
+        } else if (g_date_time_get_year (dt) == g_date_time_get_year (now) - 1) {
+            bucket = 7; label = _("Last year");
+        } else {
+            bucket = 8; label = _("A long time ago");
+        }
+        g_date_time_unref (now_week_start);
+        g_date_time_unref (file_week_start);
+    }
+
+    g_date_free (now_date);
+    g_date_free (file_date);
+    g_date_time_unref (now);
+    g_date_time_unref (dt);
+
+    *label_out = label;
+    return bucket;
+}
+
 static void
 filename_cell_data_func (GtkTreeViewColumn *column,
 			 GtkCellRenderer   *renderer,
@@ -2250,6 +2527,49 @@ filename_cell_data_func (GtkTreeViewColumn *column,
 			    view->details->file_name_column_num, &text,
                 NEMO_LIST_MODEL_TEXT_WEIGHT_COLUMN, &weight,
 			    -1);
+
+	/* Fork addition: set group header on the custom renderer */
+	{
+		gchar *group_header = NULL;
+
+		if (g_settings_get_boolean (nemo_list_view_preferences, "group-by-date")) {
+			NemoFile *file = NULL;
+
+			gtk_tree_model_get (model, iter, NEMO_LIST_MODEL_FILE_COLUMN, &file, -1);
+			if (file != NULL) {
+				const gchar *label = NULL;
+				gint bucket = list_view_date_bucket (nemo_file_get_mtime (file), &label);
+				gboolean first = TRUE;
+				GtkTreeIter prev = *iter;
+
+				{
+					if (gtk_tree_model_iter_previous (model, &prev)) {
+						NemoFile *pfile = NULL;
+
+						gtk_tree_model_get (model, &prev, NEMO_LIST_MODEL_FILE_COLUMN, &pfile, -1);
+						if (pfile != NULL) {
+							const gchar *plabel = NULL;
+							gint pbucket = list_view_date_bucket (nemo_file_get_mtime (pfile), &plabel);
+
+							first = (pbucket != bucket);
+							nemo_file_unref (pfile);
+						}
+					}
+				}
+
+				if (first) {
+					group_header = g_strdup (label);
+				}
+				nemo_file_unref (file);
+			}
+		}
+
+		g_object_set (G_OBJECT (renderer),
+		              "group-header", group_header,
+		              "group-collapsed", FALSE,
+		              NULL);
+		g_free (group_header);
+	}
 
 	if (click_policy == NEMO_CLICK_POLICY_SINGLE) {
 		path = gtk_tree_model_get_path (model, iter);
@@ -2553,6 +2873,82 @@ update_date_fonts (NemoListView *view)
     g_free (date_name);
 }
 
+/* Fork addition (from Dolphin): group-by-date separators for list view.
+ * A separator line is drawn above a row when its modification day differs
+ * from the following row. Enable via the group-by-date list-view key;
+ * enabling also forces sorting by modification date, newest first. */
+static gint
+list_view_date_group_key (NemoFile *file)
+{
+	time_t t;
+	struct tm tmv;
+
+	t = nemo_file_get_mtime (file);
+	if (t == (time_t) -1) {
+		return -1;
+	}
+
+	localtime_r (&t, &tmv);
+
+	return (tmv.tm_year * 366) + tmv.tm_yday;
+}
+
+static gboolean
+list_view_row_separator_func (GtkTreeModel *model,
+			      GtkTreeIter  *iter,
+			      gpointer      data)
+{
+	NemoFile *file = NULL, *next_file = NULL;
+	GtkTreeIter next;
+	gboolean ret = FALSE;
+
+	gtk_tree_model_get (model, iter, NEMO_LIST_MODEL_FILE_COLUMN, &file, -1);
+	if (file == NULL) {
+		return FALSE;
+	}
+
+	next = *iter;
+	if (!gtk_tree_model_iter_next (model, &next)) {
+		nemo_file_unref (file);
+		return FALSE;
+	}
+
+	gtk_tree_model_get (model, &next, NEMO_LIST_MODEL_FILE_COLUMN, &next_file, -1);
+	if (next_file != NULL) {
+		ret = (list_view_date_group_key (file) != list_view_date_group_key (next_file));
+		nemo_file_unref (next_file);
+	}
+
+	nemo_file_unref (file);
+
+	return ret;
+}
+
+static void
+list_view_group_by_date_changed (GSettings *settings,
+				 gchar     *key,
+				 gpointer   user_data)
+{
+	NemoListView *view = NEMO_LIST_VIEW (user_data);
+
+	if (g_settings_get_boolean (settings, "group-by-date")) {
+		gint col;
+
+		/* Group headers are drawn by the name cell renderer;
+		 * the row-separator line is no longer needed. */
+		gtk_tree_view_set_row_separator_func (view->details->tree_view, NULL, NULL, NULL);
+
+		col = nemo_list_model_get_sort_column_id_from_attribute (view->details->model,
+									 g_quark_from_string ("date_modified"));
+		if (col != -1) {
+			gtk_tree_sortable_set_sort_column_id (GTK_TREE_SORTABLE (view->details->model),
+							      col, GTK_SORT_DESCENDING);
+		}
+	} else {
+		gtk_tree_view_set_row_separator_func (view->details->tree_view, NULL, NULL, NULL);
+	}
+}
+
 static void
 create_and_set_up_tree_view (NemoListView *view)
 {
@@ -2662,6 +3058,11 @@ create_and_set_up_tree_view (NemoListView *view)
                                                                    NEMO_PREFERENCES_LIST_VIEW_ENABLE_EXPANSION));
 
 	gtk_tree_view_set_model (view->details->tree_view, GTK_TREE_MODEL (view->details->model));
+
+	/* Fork addition: group-by-date separators (see above) */
+	g_signal_connect_object (nemo_list_view_preferences, "changed::group-by-date",
+				 G_CALLBACK (list_view_group_by_date_changed), view, 0);
+	list_view_group_by_date_changed (nemo_list_view_preferences, "group-by-date", view);
 	/* Need the model for the dnd drop icon "accept" change */
 	nemo_list_model_set_drag_view (NEMO_LIST_MODEL (view->details->model),
 				     view->details->tree_view,  0, 0);
@@ -2745,7 +3146,7 @@ create_and_set_up_tree_view (NemoListView *view)
 							     "surface", NEMO_LIST_MODEL_SMALLEST_ICON_COLUMN,
 							     NULL);
 
-			cell = gtk_cell_renderer_text_new ();
+			cell = g_object_new (nemo_group_cell_renderer_get_type (), NULL);
 			view->details->file_name_cell = (GtkCellRendererText *)cell;
             g_object_set (cell,
                           "xpad", 5,
