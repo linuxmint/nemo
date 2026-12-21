@@ -130,6 +130,9 @@ struct NemoListViewDetails {
     gint current_selection_count;
 
     gboolean overlay_scrolling;
+
+    /* Fork addition: cached group-by-date setting (avoid per-cell GSettings lookup) */
+    gboolean group_by_date_cached;
 };
 
 struct SelectionForeachData {
@@ -2545,7 +2548,7 @@ filename_cell_data_func (GtkTreeViewColumn *column,
 		gchar *group_header = NULL;
 		gint bucket_for_collapsed = 9;
 
-		if (g_settings_get_boolean (nemo_list_view_preferences, "group-by-date")) {
+		if (view->details->group_by_date_cached) {
 			gint bucket = nemo_list_model_bucket_for_iter (view->details->model, iter);
 			gboolean first = TRUE;
 			GtkTreeIter prev = *iter;
@@ -2646,7 +2649,7 @@ list_view_row_has_group_header (NemoListView *view, GtkTreeModel *model, GtkTree
     gint bucket;
     GtkTreeIter prev;
 
-    if (!g_settings_get_boolean (nemo_list_view_preferences, "group-by-date")) {
+    if (!view->details->group_by_date_cached) {
         return FALSE;
     }
 
@@ -2948,7 +2951,9 @@ list_view_group_by_date_changed (GSettings *settings,
 {
 	NemoListView *view = NEMO_LIST_VIEW (user_data);
 
-	if (g_settings_get_boolean (settings, "group-by-date")) {
+	view->details->group_by_date_cached = g_settings_get_boolean (settings, "group-by-date");
+
+	if (view->details->group_by_date_cached) {
 		gint col;
 
 		nemo_list_model_set_group_by_date (view->details->model, TRUE);
