@@ -2944,8 +2944,14 @@ list_view_group_by_date_changed (GSettings *settings,
 			gtk_tree_sortable_set_sort_column_id (GTK_TREE_SORTABLE (view->details->model),
 							      col, GTK_SORT_DESCENDING);
 		}
+		nemo_list_model_set_should_sort_directories_first (view->details->model, FALSE);
+		nemo_list_model_set_should_sort_favorites_first (view->details->model, FALSE);
 	} else {
 		gtk_tree_view_set_row_separator_func (view->details->tree_view, NULL, NULL, NULL);
+		nemo_list_model_set_should_sort_directories_first (view->details->model,
+			g_settings_get_boolean (nemo_preferences, "sort-directories-first"));
+		nemo_list_model_set_should_sort_favorites_first (view->details->model,
+			g_settings_get_boolean (nemo_preferences, "sort-favorites-first"));
 	}
 }
 
@@ -3431,6 +3437,11 @@ set_sort_order_from_metadata_and_preferences (NemoListView *list_view)
                                                      NEMO_METADATA_KEY_LIST_VIEW_SORT_COLUMN,
                                                      NULL);
         }
+	if (g_settings_get_boolean (nemo_list_view_preferences, "group-by-date")) {
+		g_free (sort_attribute);
+		sort_attribute = g_strdup ("date_modified");
+	}
+
 	sort_column_id = nemo_list_model_get_sort_column_id_from_attribute (list_view->details->model,
 									  g_quark_from_string (sort_attribute));
 	g_free (sort_attribute);
@@ -3443,7 +3454,9 @@ set_sort_order_from_metadata_and_preferences (NemoListView *list_view)
 									 g_quark_from_string (default_sort_order));
 	}
 
-    if (nemo_global_preferences_get_ignore_view_metadata ()) {
+    if (g_settings_get_boolean (nemo_list_view_preferences, "group-by-date")) {
+        sort_reversed = TRUE;
+    } else if (nemo_global_preferences_get_ignore_view_metadata ()) {
         gint dir = nemo_window_get_ignore_meta_sort_direction (nemo_view_get_nemo_window (NEMO_VIEW (list_view)));
         sort_reversed = dir > SORT_NULL ? dir == SORT_DESCENDING : default_sort_reversed;
     } else if (nemo_file_is_in_search (file)) {
