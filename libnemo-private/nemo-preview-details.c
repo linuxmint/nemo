@@ -36,6 +36,13 @@ typedef struct {
     GtkWidget *row_labels[NEMO_PREVIEW_N_ROWS];
     GtkWidget *row_value_labels[NEMO_PREVIEW_N_ROWS];
     GtkWidget *modified_value_label;
+    GtkWidget *location_value_label;
+    GtkWidget *created_value_label;
+    GtkWidget *accessed_value_label;
+    GtkWidget *permissions_value_label;
+    GtkWidget *owner_value_label;
+    GtkWidget *link_target_value_label;
+    GtkWidget *link_target_label;
 
     NemoFile *file;
 } NemoPreviewDetailsPrivate;
@@ -153,6 +160,14 @@ nemo_preview_details_init (NemoPreviewDetails *details)
 
     priv->modified_value_label = create_label_pair (grid, _("Modified:"), row, NULL);
 
+    /* Fork addition (from Dolphin info panel): extra basic rows */
+    priv->location_value_label = create_label_pair (grid, _("Location:"), ++row, NULL);
+    priv->created_value_label = create_label_pair (grid, _("Created:"), ++row, NULL);
+    priv->accessed_value_label = create_label_pair (grid, _("Accessed:"), ++row, NULL);
+    priv->permissions_value_label = create_label_pair (grid, _("Permissions:"), ++row, NULL);
+    priv->owner_value_label = create_label_pair (grid, _("Owner:"), ++row, NULL);
+    priv->link_target_value_label = create_label_pair (grid, _("Link Target:"), ++row, &priv->link_target_label);
+
     clear_type_rows (details);
 
     gtk_box_pack_start (GTK_BOX (details), GTK_WIDGET (grid), FALSE, FALSE, 0);
@@ -194,6 +209,38 @@ update_file_labels (NemoPreviewDetails *widget)
     take_value_label_text (priv->size_value_label, nemo_file_get_string_attribute (priv->file, "size"));
     take_value_label_text (priv->type_value_label, nemo_file_get_string_attribute (priv->file, "type"));
     take_value_label_text (priv->modified_value_label, nemo_file_get_string_attribute (priv->file, "date_modified"));
+
+    /* Fork additions */
+    {
+        gchar *path = nemo_file_get_path (priv->file);
+        gchar *owner, *group, *link_target;
+
+        if (path == NULL) {
+            path = nemo_file_get_uri (priv->file);
+        }
+        take_value_label_text (priv->location_value_label, path);
+
+        take_value_label_text (priv->created_value_label, nemo_file_get_string_attribute (priv->file, "date_created"));
+        take_value_label_text (priv->accessed_value_label, nemo_file_get_string_attribute (priv->file, "date_accessed"));
+        take_value_label_text (priv->permissions_value_label, nemo_file_get_string_attribute (priv->file, "permissions"));
+
+        owner = nemo_file_get_string_attribute (priv->file, "owner");
+        group = nemo_file_get_string_attribute (priv->file, "group");
+        if (owner != NULL && group != NULL && g_strcmp0 (owner, group) != 0) {
+            gchar *combined = g_strdup_printf ("%s (%s)", owner, group);
+
+            g_free (owner);
+            g_free (group);
+            owner = combined;
+        } else {
+            g_free (group);
+        }
+        take_value_label_text (priv->owner_value_label, owner);
+
+        link_target = nemo_file_get_string_attribute (priv->file, "link_target");
+        set_optional_row (priv->link_target_label, priv->link_target_value_label, link_target);
+        g_free (link_target);
+    }
 }
 
 void
@@ -221,6 +268,12 @@ nemo_preview_details_set_file (NemoPreviewDetails *widget,
         gtk_label_set_text (GTK_LABEL (priv->size_value_label), "");
         gtk_label_set_text (GTK_LABEL (priv->type_value_label), "");
         gtk_label_set_text (GTK_LABEL (priv->modified_value_label), "");
+        gtk_label_set_text (GTK_LABEL (priv->location_value_label), "");
+        gtk_label_set_text (GTK_LABEL (priv->created_value_label), "");
+        gtk_label_set_text (GTK_LABEL (priv->accessed_value_label), "");
+        gtk_label_set_text (GTK_LABEL (priv->permissions_value_label), "");
+        gtk_label_set_text (GTK_LABEL (priv->owner_value_label), "");
+        set_optional_row (priv->link_target_label, priv->link_target_value_label, NULL);
     }
 }
 
