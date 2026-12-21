@@ -2525,17 +2525,9 @@ nemo_group_cell_renderer_init (NemoGroupCellRenderer *self)
 static gint
 list_view_date_bucket (time_t t, const gchar **label_out)
 {
-    static const gchar *labels[] = {
-        N_("Today"), N_("Yesterday"), N_("Earlier this week"), N_("Last week"),
-        N_("Earlier this month"), N_("Last month"), N_("Earlier this year"),
-        N_("Last year"), N_("A long time ago"), N_("Unknown")
-    };
     gint bucket = nemo_list_model_date_bucket_for_time (t);
 
-    if (bucket < 0 || bucket > 9) {
-        bucket = 9;
-    }
-    *label_out = labels[bucket];
+    *label_out = nemo_list_model_date_bucket_label (bucket);
     return bucket;
 }
 

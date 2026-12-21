@@ -1788,6 +1788,10 @@ nemo_icon_view_compare_files (NemoIconView   *icon_view,
 		}
 	}
 
+	if (!filtering && container != NULL && nemo_icon_container_get_group_by_date (container)) {
+		return nemo_file_compare_for_sort (a, b, NEMO_FILE_SORT_BY_MTIME, FALSE, FALSE, TRUE, NULL);
+	}
+
 	return nemo_file_compare_for_sort
 		(a, b,
 		 filtering ? NEMO_FILE_SORT_BY_DISPLAY_NAME : icon_view->details->sort->sort_type,
@@ -2407,6 +2411,19 @@ icon_container_activate_filter_cb (NemoIconContainer *container,
     return nemo_view_activate_filter (NEMO_VIEW (icon_view), (GdkEventKey *) event);
 }
 
+static void
+icon_view_group_by_date_changed_cb (GSettings *settings, const gchar *key, gpointer user_data)
+{
+    NemoIconView *icon_view = NEMO_ICON_VIEW (user_data);
+    NemoIconContainer *container = get_icon_container (icon_view);
+
+    if (container == NULL) {
+        return;
+    }
+    nemo_icon_container_set_group_by_date (container, g_settings_get_boolean (settings, "group-by-date"));
+    nemo_icon_container_sort (container);
+}
+
 static NemoIconContainer *
 create_icon_container (NemoIconView *icon_view)
 {
@@ -2425,6 +2442,13 @@ create_icon_container (NemoIconView *icon_view)
 				   (gpointer *) &icon_view->details->icon_container);
 
 	gtk_widget_set_can_focus (GTK_WIDGET (icon_container), TRUE);
+
+    if (!icon_view->details->is_desktop) {
+        nemo_icon_container_set_group_by_date (icon_container,
+            g_settings_get_boolean (nemo_list_view_preferences, "group-by-date"));
+        g_signal_connect_object (nemo_list_view_preferences, "changed::group-by-date",
+                                 G_CALLBACK (icon_view_group_by_date_changed_cb), icon_view, 0);
+    }
 
     if (!icon_view->details->is_desktop) {
         nemo_view_set_filter_key_widget (NEMO_VIEW (icon_view), GTK_WIDGET (icon_container));

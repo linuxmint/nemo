@@ -146,6 +146,7 @@ void              nemo_list_model_set_expansion_enabled        (NemoListModel *m
 void              nemo_list_model_set_filter_active           (NemoListModel *model,
                                                                gboolean       active);
 gint              nemo_list_model_date_bucket_for_time        (time_t          t);
+const gchar *     nemo_list_model_date_bucket_label           (gint             bucket);
 void              nemo_list_model_set_group_by_date           (NemoListModel *model,
                                                                gboolean         enabled);
 gboolean          nemo_list_model_is_group_collapsed          (NemoListModel *model,

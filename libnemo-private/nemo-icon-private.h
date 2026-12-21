@@ -313,7 +313,22 @@ struct NemoIconContainerDetails {
     GList *current_selection;
     gint current_selection_count;
     gint fixed_text_height;
+
+    /* Fork addition: date grouping for icon/compact views */
+    gboolean group_by_date;
+    GHashTable *collapsed_groups; /* bucket -> TRUE */
+    GList *group_headers;         /* NemoIconGroupHeader*, in layout order */
 };
+
+/* Fork addition: a virtual group header row in icon/compact layout */
+typedef struct {
+    gint bucket;
+    gchar *label;
+    double x;
+    double y;
+    double width;
+    double height;
+} NemoIconGroupHeader;
 
 typedef struct {
     double width;
@@ -461,5 +476,15 @@ gboolean           nemo_placement_grid_position_is_free  (NemoPlacementGrid *gri
 void               nemo_placement_grid_mark              (NemoPlacementGrid *grid, EelIRect pos);
 void               nemo_placement_grid_canvas_position_to_grid_position (NemoPlacementGrid *grid, EelIRect canvas_position, EelIRect *grid_position);
 void               nemo_placement_grid_mark_icon         (NemoPlacementGrid *grid, NemoIcon *icon);
+
+/* Fork addition: group header helpers for icon/compact layout */
+void              nemo_icon_container_clear_group_headers     (NemoIconContainer  *container);
+NemoIconGroupHeader *nemo_icon_container_add_group_header     (NemoIconContainer  *container,
+                                                               gint                 bucket,
+                                                               const gchar       *label,
+                                                               double               x,
+                                                               double               y,
+                                                               double               width,
+                                                               double               height);
 
 #endif /* NEMO_ICON_CONTAINER_PRIVATE_H */

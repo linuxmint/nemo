@@ -291,6 +291,11 @@ void              nemo_icon_container_set_grid_adjusts (NemoIconContainer *conta
 void              nemo_icon_container_set_label_position            (NemoIconContainer  *container,
 									 NemoIconLabelPosition pos);
 void              nemo_icon_container_sort                          (NemoIconContainer  *container);
+void              nemo_icon_container_set_group_by_date           (NemoIconContainer  *container,
+                                                                 gboolean             enabled);
+gboolean          nemo_icon_container_get_group_by_date           (NemoIconContainer  *container);
+gboolean          nemo_icon_container_is_group_collapsed          (NemoIconContainer  *container,
+                                                                 gint                 bucket);
 void              nemo_icon_container_freeze_icon_positions         (NemoIconContainer  *container);
 
 gint               nemo_icon_container_get_max_layout_lines           (NemoIconContainer  *container);

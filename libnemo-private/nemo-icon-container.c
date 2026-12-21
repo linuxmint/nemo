@@ -2834,11 +2834,29 @@ destroy (GtkWidget *object)
 }
 
 static void
+free_group_header (gpointer data)
+{
+    NemoIconGroupHeader *header = (NemoIconGroupHeader *) data;
+
+    g_free (header->label);
+    g_free (header);
+}
+
+static void
 finalize (GObject *object)
 {
 	NemoIconContainerDetails *details;
 
 	details = NEMO_ICON_CONTAINER (object)->details;
+
+	if (details->group_headers != NULL) {
+		g_list_free_full (details->group_headers, free_group_header);
+		details->group_headers = NULL;
+	}
+	if (details->collapsed_groups != NULL) {
+		g_hash_table_destroy (details->collapsed_groups);
+		details->collapsed_groups = NULL;
+	}
 
 	g_signal_handlers_disconnect_by_func (nemo_icon_view_preferences,
 					      text_ellipsis_limit_changed_container_callback,
@@ -3125,6 +3143,32 @@ button_press_event (GtkWidget *widget,
            gtk_widget_hide (container->details->search_window);
            gtk_entry_set_text (GTK_ENTRY (container->details->search_entry), "");
        }
+
+    /* Fork addition: clicking a group header toggles collapse */
+    if (container->details->group_by_date && event->button == 1 && event->type == GDK_BUTTON_PRESS) {
+        double wx = 0, wy = 0;
+        GList *l;
+
+        eel_canvas_window_to_world (EEL_CANVAS (container), event->x, event->y, &wx, &wy);
+        /* Layout coordinates include the container margins, which
+         * window_to_world does not account for. */
+        wx += container->details->left_margin / EEL_CANVAS (container)->pixels_per_unit;
+        wy += container->details->top_margin / EEL_CANVAS (container)->pixels_per_unit;
+
+        for (l = container->details->group_headers; l != NULL; l = l->next) {
+            NemoIconGroupHeader *h = (NemoIconGroupHeader *) l->data;
+
+            if (wx >= h->x && wx <= h->x + h->width && wy >= h->y && wy <= h->y + h->height) {
+                if (g_hash_table_contains (container->details->collapsed_groups, GINT_TO_POINTER (h->bucket))) {
+                    g_hash_table_remove (container->details->collapsed_groups, GINT_TO_POINTER (h->bucket));
+                } else {
+                    g_hash_table_add (container->details->collapsed_groups, GINT_TO_POINTER (h->bucket));
+                }
+                nemo_icon_container_redo_layout (container);
+                return TRUE;
+            }
+        }
+    }
 
 	if (event->type == GDK_2BUTTON_PRESS || event->type == GDK_3BUTTON_PRESS) {
 		/* We use our own double-click detection. */
@@ -4522,8 +4566,62 @@ static void
 draw_canvas_background (EelCanvas *canvas,
                         cairo_t   *cr)
 {
+    NemoIconContainer *container = NEMO_ICON_CONTAINER (canvas);
+    GList *l;
+
     /* Don't chain up to the parent to avoid clearing and redrawing.
      * This is overridden by nemo-icon-view-grid-container. */
+
+    /* Fork addition: draw group headers for icon/compact grouping */
+    if (container->details->group_by_date && container->details->group_headers != NULL) {
+        GtkStyleContext *ctx = gtk_widget_get_style_context (GTK_WIDGET (canvas));
+
+        for (l = container->details->group_headers; l != NULL; l = l->next) {
+            NemoIconGroupHeader *h = (NemoIconGroupHeader *) l->data;
+            gboolean collapsed = g_hash_table_contains (container->details->collapsed_groups,
+                                                         GINT_TO_POINTER (h->bucket));
+            GdkRGBA color;
+            PangoLayout *layout;
+            PangoFontDescription *font_desc;
+
+            gtk_style_context_save (ctx);
+            gtk_style_context_get_color (ctx, GTK_STATE_FLAG_INSENSITIVE, &color);
+            gdk_cairo_set_source_rgba (cr, &color);
+
+            cairo_save (cr);
+            if (collapsed) {
+                cairo_move_to (cr, h->x + 5, h->y + 6);
+                cairo_line_to (cr, h->x + 5, h->y + 14);
+                cairo_line_to (cr, h->x + 12, h->y + 10);
+            } else {
+                cairo_move_to (cr, h->x + 4, h->y + 7);
+                cairo_line_to (cr, h->x + 13, h->y + 7);
+                cairo_line_to (cr, h->x + 8, h->y + 14);
+            }
+            cairo_close_path (cr);
+            cairo_fill (cr);
+            cairo_restore (cr);
+
+            layout = gtk_widget_create_pango_layout (GTK_WIDGET (canvas), h->label);
+            font_desc = pango_font_description_from_string ("Sans Bold 9");
+            pango_layout_set_font_description (layout, font_desc);
+            pango_font_description_free (font_desc);
+            gtk_style_context_set_state (ctx, GTK_STATE_FLAG_INSENSITIVE);
+            gtk_render_layout (ctx, cr, h->x + 18, h->y + 3, layout);
+            g_object_unref (layout);
+
+            cairo_save (cr);
+            color.alpha = 0.3;
+            gdk_cairo_set_source_rgba (cr, &color);
+            cairo_set_line_width (cr, 1.0);
+            cairo_move_to (cr, h->x, h->y + h->height - 1);
+            cairo_line_to (cr, h->x + h->width, h->y + h->height - 1);
+            cairo_stroke (cr);
+            cairo_restore (cr);
+
+            gtk_style_context_restore (ctx);
+        }
+    }
     return;
 }
 
@@ -5081,6 +5179,7 @@ nemo_icon_container_init (NemoIconContainer *container)
 	details = g_new0 (NemoIconContainerDetails, 1);
 
 	details->icon_set = g_hash_table_new (g_direct_hash, g_direct_equal);
+	details->collapsed_groups = g_hash_table_new (g_direct_hash, g_direct_equal);
 	details->layout_timestamp = UNDEFINED_TIME;
 	details->zoom_level = NEMO_ZOOM_LEVEL_STANDARD;
 
@@ -8379,6 +8478,70 @@ nemo_icon_container_set_ok_to_load_deferred_attrs (NemoIconContainer *container,
     if (ok) {
         queue_update_visible_icons (container, INITIAL_UPDATE_VISIBLE_DELAY);
     }
+}
+
+/* Fork addition: group-by-date support for icon/compact views */
+void
+nemo_icon_container_clear_group_headers (NemoIconContainer *container)
+{
+    g_return_if_fail (NEMO_IS_ICON_CONTAINER (container));
+    g_list_free_full (container->details->group_headers, free_group_header);
+    container->details->group_headers = NULL;
+}
+
+NemoIconGroupHeader *
+nemo_icon_container_add_group_header (NemoIconContainer *container,
+                                      gint bucket,
+                                      const gchar *label,
+                                      double x,
+                                      double y,
+                                      double width,
+                                      double height)
+{
+    NemoIconGroupHeader *header;
+
+    g_return_val_if_fail (NEMO_IS_ICON_CONTAINER (container), NULL);
+    header = g_new0 (NemoIconGroupHeader, 1);
+    header->bucket = bucket;
+    header->label = g_strdup (label);
+    header->x = x;
+    header->y = y;
+    header->width = width;
+    header->height = height;
+    container->details->group_headers = g_list_append (container->details->group_headers, header);
+    return header;
+}
+
+void
+nemo_icon_container_set_group_by_date (NemoIconContainer *container, gboolean enabled)
+{
+    g_return_if_fail (NEMO_IS_ICON_CONTAINER (container));
+    if (container->details->group_by_date == enabled) {
+        return;
+    }
+    container->details->group_by_date = enabled;
+    if (!enabled && container->details->collapsed_groups != NULL) {
+        g_hash_table_remove_all (container->details->collapsed_groups);
+    }
+    nemo_icon_container_clear_group_headers (container);
+    nemo_icon_container_redo_layout (container);
+}
+
+gboolean
+nemo_icon_container_get_group_by_date (NemoIconContainer *container)
+{
+    g_return_val_if_fail (NEMO_IS_ICON_CONTAINER (container), FALSE);
+    return container->details->group_by_date;
+}
+
+gboolean
+nemo_icon_container_is_group_collapsed (NemoIconContainer *container, gint bucket)
+{
+    g_return_val_if_fail (NEMO_IS_ICON_CONTAINER (container), FALSE);
+    if (container->details->collapsed_groups == NULL) {
+        return FALSE;
+    }
+    return g_hash_table_contains (container->details->collapsed_groups, GINT_TO_POINTER (bucket));
 }
 
 #if ! defined (NEMO_OMIT_SELF_CHECK)

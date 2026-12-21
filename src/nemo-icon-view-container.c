@@ -33,6 +33,7 @@
 #include <gio/gio.h>
 #include <eel/eel-glib-extensions.h>
 #include "nemo-icon-private.h"
+#include "nemo-list-model.h"
 #include <libnemo-private/nemo-global-preferences.h>
 #include <libnemo-private/nemo-file-attributes.h>
 #include <libnemo-private/nemo-metadata.h>
@@ -717,6 +718,8 @@ lay_down_icons_horizontal (NemoIconContainer *container,
     EelDRect text_bounds;
     double line_width;
     double grid_width;
+    gint current_bucket = -999;
+    double group_hh = 22.0;
     double max_text_width, max_icon_width;
     int icon_width;
     int i;
@@ -742,6 +745,10 @@ lay_down_icons_horizontal (NemoIconContainer *container,
 
     ppu = EEL_CANVAS (container)->pixels_per_unit;
     icon_text_gap = floor (ICON_TEXT_GAP / ppu);
+    group_hh = 22.0 / ppu;
+    if (container->details->group_by_date) {
+        nemo_icon_container_clear_group_headers (container);
+    }
     column_gap = floor (COLUMN_GAP / ppu);
     row_gap = floor (ROW_GAP / ppu);
 
@@ -779,6 +786,40 @@ lay_down_icons_horizontal (NemoIconContainer *container,
 
     for (p = icons; p != NULL; p = p->next) {
         icon = p->data;
+
+        if (container->details->group_by_date) {
+            gint bucket = nemo_list_model_date_bucket_for_time (nemo_file_get_mtime (NEMO_FILE (icon->data)));
+
+            if (bucket != current_bucket) {
+                if (line_start != p) {
+                    if (container->details->label_position == NEMO_ICON_LABEL_POSITION_BESIDE) {
+                        y += row_gap;
+                    } else {
+                        y += icon_text_gap + icon_size;
+                    }
+                    lay_down_one_line (container, line_start, p, y, icon_size, positions, FALSE, column_gap);
+                    if (container->details->label_position == NEMO_ICON_LABEL_POSITION_BESIDE) {
+                        y += row_gap + icon_size;
+                    } else {
+                        y += container->details->fixed_text_height + row_gap;
+                    }
+                    line_width = container->details->label_position == NEMO_ICON_LABEL_POSITION_BESIDE ? column_gap : 0;
+                    line_start = p;
+                    i = 0;
+                }
+                nemo_icon_container_add_group_header (container, bucket,
+                    nemo_list_model_date_bucket_label (bucket), 0, y, canvas_width, group_hh);
+                y += group_hh;
+                current_bucket = bucket;
+            }
+            if (nemo_icon_container_is_group_collapsed (container, bucket)) {
+                eel_canvas_item_hide (EEL_CANVAS_ITEM (icon->item));
+                line_start = p->next;
+                continue;
+            }
+        }
+
+        eel_canvas_item_show (EEL_CANVAS_ITEM (icon->item));
 
         if (container->details->fixed_text_height == -1) {
             container->details->fixed_text_height = nemo_icon_canvas_item_get_fixed_text_height_for_layout (icon->item) / ppu;
@@ -870,6 +911,10 @@ lay_down_icons_vertical (NemoIconContainer *container,
     double max_height_with_borders;
     double max_width;
     double max_width_in_column;
+    gint current_bucket = -999;
+    double group_hh = 22.0;
+    double column_y_start = 0;
+    NemoIconGroupHeader *cur_header = NULL;
 
     double max_bounds_height;
     double max_bounds_height_with_borders;
@@ -888,6 +933,11 @@ lay_down_icons_vertical (NemoIconContainer *container,
 
     ppu = EEL_CANVAS (container)->pixels_per_unit;
     gap = floor (ICON_TEXT_GAP / ppu);
+    group_hh = 22.0 / ppu;
+    column_y_start = gap;
+    if (container->details->group_by_date) {
+        nemo_icon_container_clear_group_headers (container);
+    }
 
     positions = g_array_new (FALSE, FALSE, sizeof (NemoCanvasRects));
     gtk_widget_get_allocation (GTK_WIDGET (container), &allocation);
@@ -920,6 +970,51 @@ lay_down_icons_vertical (NemoIconContainer *container,
     for (p = icons; p != NULL; p = p->next) {
         icon = p->data;
 
+        if (container->details->group_by_date) {
+            gint bucket = nemo_list_model_date_bucket_for_time (nemo_file_get_mtime (NEMO_FILE (icon->data)));
+
+            if (bucket != current_bucket) {
+                if (line_start != p) {
+                    x += gap;
+                    if (!container->details->all_columns_same_width) {
+                        gint wi;
+
+                        for (wi = 0; wi < (int) positions->len; wi++) {
+                            NemoCanvasRects *pos = &g_array_index (positions, NemoCanvasRects, wi);
+                            pos->width = max_width_in_column;
+                        }
+                    }
+                    lay_down_one_column (container, line_start, p, x, column_y_start, max_height_with_borders, positions);
+                    if (cur_header != NULL) {
+                        cur_header->width = container->details->all_columns_same_width ? max_width : max_width_in_column;
+                    }
+                    if (container->details->all_columns_same_width) {
+                        x += max_width + gap;
+                    } else {
+                        x += max_width_in_column + gap;
+                    }
+                    line_height = gap;
+                    line_start = p;
+                    i = 0;
+                    max_width_in_column = 0;
+                    column_y_start = gap;
+                    cur_header = NULL;
+                }
+                cur_header = nemo_icon_container_add_group_header (container, bucket,
+                    nemo_list_model_date_bucket_label (bucket), x + gap, column_y_start, max_width, group_hh);
+                column_y_start += group_hh;
+                line_height = column_y_start;
+                current_bucket = bucket;
+            }
+            if (nemo_icon_container_is_group_collapsed (container, bucket)) {
+                eel_canvas_item_hide (EEL_CANVAS_ITEM (icon->item));
+                line_start = p->next;
+                continue;
+            }
+        }
+
+        eel_canvas_item_show (EEL_CANVAS_ITEM (icon->item));
+
         /* If this icon doesn't fit, it's time to lay out the column that's queued up. */
 
         /* We use the bounds height here, since for wrapping we also want to consider
@@ -938,7 +1033,10 @@ lay_down_icons_vertical (NemoIconContainer *container,
                 }
             }
 
-            lay_down_one_column (container, line_start, p, x, gap, max_height_with_borders, positions);
+            lay_down_one_column (container, line_start, p, x, column_y_start, max_height_with_borders, positions);
+            if (cur_header != NULL) {
+                cur_header->width = container->details->all_columns_same_width ? max_width : max_width_in_column;
+            }
 
             /* Advance to next column. */
             if (container->details->all_columns_same_width) {
@@ -952,6 +1050,8 @@ lay_down_icons_vertical (NemoIconContainer *container,
             i = 0;
 
             max_width_in_column = 0;
+            column_y_start = gap;
+            cur_header = NULL;
         }
 
         icon_bounds = nemo_icon_canvas_item_get_icon_rectangle (icon->item);
@@ -982,7 +1082,11 @@ lay_down_icons_vertical (NemoIconContainer *container,
     /* Lay down that last column of icons. */
     if (line_start != NULL) {
         x += gap;
-        lay_down_one_column (container, line_start, NULL, x, gap, max_height_with_borders, positions);
+        if (cur_header != NULL) {
+            cur_header->width = container->details->all_columns_same_width ? max_width :
+                (max_width_in_column > 0 ? max_width_in_column : max_width);
+        }
+        lay_down_one_column (container, line_start, NULL, x, column_y_start, max_height_with_borders, positions);
     }
 
     g_array_free (positions, TRUE);

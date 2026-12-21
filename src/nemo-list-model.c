@@ -335,6 +335,21 @@ model_bucket_for_entry (FileEntry *entry)
 
 /* A top-level entry is hidden when grouping is on, its bucket is
  * collapsed, and it is not the first entry of that bucket. */
+const gchar *
+nemo_list_model_date_bucket_label (gint bucket)
+{
+    static const gchar *labels[] = {
+        N_("Today"), N_("Yesterday"), N_("Earlier this week"), N_("Last week"),
+        N_("Earlier this month"), N_("Last month"), N_("Earlier this year"),
+        N_("Last year"), N_("A long time ago"), N_("Unknown")
+    };
+
+    if (bucket < 0 || bucket > 9) {
+        bucket = 9;
+    }
+    return labels[bucket];
+}
+
 static gboolean
 model_entry_is_hidden (NemoListModel *model, GSequenceIter *iter)
 {
