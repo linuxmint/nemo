@@ -65,7 +65,7 @@
 #include <libnemo-private/nemo-clipboard.h>
 
 #define DEBUG_FLAG NEMO_DEBUG_LIST_VIEW
-#define GROUP_HEADER_HEIGHT 22
+#define GROUP_HEADER_HEIGHT 16
 #include <libnemo-private/nemo-debug.h>
 
 struct NemoListViewDetails {
@@ -2313,7 +2313,7 @@ enum {
     PROP_GROUP_LAST
 };
 
-#define GROUP_HEADER_HEIGHT 22
+#define GROUP_HEADER_HEIGHT 16
 
 static void
 nemo_group_cell_renderer_set_property (GObject *object,
