@@ -2522,14 +2522,6 @@ nemo_group_cell_renderer_init (NemoGroupCellRenderer *self)
 
 /* Windows Explorer-style date buckets for group headers. Returns a
  * bucket index and sets *label_out to a static (translatable) string. */
-static gint
-list_view_date_bucket (time_t t, const gchar **label_out)
-{
-    gint bucket = nemo_list_model_date_bucket_for_time (t);
-
-    *label_out = nemo_list_model_date_bucket_label (bucket);
-    return bucket;
-}
 
 static void
 filename_cell_data_func (GtkTreeViewColumn *column,
@@ -2554,35 +2546,19 @@ filename_cell_data_func (GtkTreeViewColumn *column,
 		gint bucket_for_collapsed = 9;
 
 		if (g_settings_get_boolean (nemo_list_view_preferences, "group-by-date")) {
-			NemoFile *file = NULL;
+			gint bucket = nemo_list_model_bucket_for_iter (view->details->model, iter);
+			gboolean first = TRUE;
+			GtkTreeIter prev = *iter;
 
-			gtk_tree_model_get (model, iter, NEMO_LIST_MODEL_FILE_COLUMN, &file, -1);
-			if (file != NULL) {
-				const gchar *label = NULL;
-				gint bucket = list_view_date_bucket (nemo_file_get_mtime (file), &label);
-				gboolean first = TRUE;
-				GtkTreeIter prev = *iter;
+			if (gtk_tree_model_iter_previous (model, &prev)) {
+				gint pbucket = nemo_list_model_bucket_for_iter (view->details->model, &prev);
 
-				{
-					if (gtk_tree_model_iter_previous (model, &prev)) {
-						NemoFile *pfile = NULL;
+				first = (pbucket != bucket);
+			}
 
-						gtk_tree_model_get (model, &prev, NEMO_LIST_MODEL_FILE_COLUMN, &pfile, -1);
-						if (pfile != NULL) {
-							const gchar *plabel = NULL;
-							gint pbucket = list_view_date_bucket (nemo_file_get_mtime (pfile), &plabel);
-
-							first = (pbucket != bucket);
-							nemo_file_unref (pfile);
-						}
-					}
-				}
-
-				if (first) {
-					group_header = g_strdup (label);
-					bucket_for_collapsed = bucket;
-				}
-				nemo_file_unref (file);
+			if (first) {
+				group_header = g_strdup (nemo_list_model_date_bucket_label (bucket));
+				bucket_for_collapsed = bucket;
 			}
 		}
 
@@ -2667,33 +2643,19 @@ filename_cell_data_func (GtkTreeViewColumn *column,
 static gboolean
 list_view_row_has_group_header (NemoListView *view, GtkTreeModel *model, GtkTreeIter *iter)
 {
-    NemoFile *file = NULL;
     gint bucket;
-    gboolean has_header = FALSE;
     GtkTreeIter prev;
 
     if (!g_settings_get_boolean (nemo_list_view_preferences, "group-by-date")) {
         return FALSE;
     }
-    gtk_tree_model_get (model, iter, NEMO_LIST_MODEL_FILE_COLUMN, &file, -1);
-    if (file == NULL) {
-        return FALSE;
-    }
-    bucket = nemo_list_model_date_bucket_for_time (nemo_file_get_mtime (file));
-    nemo_file_unref (file);
 
-    has_header = TRUE;
+    bucket = nemo_list_model_bucket_for_iter (NEMO_LIST_MODEL (model), iter);
     prev = *iter;
-    if (gtk_tree_model_iter_previous (model, &prev)) {
-        NemoFile *pfile = NULL;
-
-        gtk_tree_model_get (model, &prev, NEMO_LIST_MODEL_FILE_COLUMN, &pfile, -1);
-        if (pfile != NULL) {
-            has_header = (nemo_list_model_date_bucket_for_time (nemo_file_get_mtime (pfile)) != bucket);
-            nemo_file_unref (pfile);
-        }
+    if (!gtk_tree_model_iter_previous (model, &prev)) {
+        return TRUE;
     }
-    return has_header;
+    return nemo_list_model_bucket_for_iter (NEMO_LIST_MODEL (model), &prev) != bucket;
 }
 
 static void
@@ -2977,52 +2939,7 @@ update_date_fonts (NemoListView *view)
  * A separator line is drawn above a row when its modification day differs
  * from the following row. Enable via the group-by-date list-view key;
  * enabling also forces sorting by modification date, newest first. */
-static gint
-list_view_date_group_key (NemoFile *file)
-{
-	time_t t;
-	struct tm tmv;
 
-	t = nemo_file_get_mtime (file);
-	if (t == (time_t) -1) {
-		return -1;
-	}
-
-	localtime_r (&t, &tmv);
-
-	return (tmv.tm_year * 366) + tmv.tm_yday;
-}
-
-static gboolean
-list_view_row_separator_func (GtkTreeModel *model,
-			      GtkTreeIter  *iter,
-			      gpointer      data)
-{
-	NemoFile *file = NULL, *next_file = NULL;
-	GtkTreeIter next;
-	gboolean ret = FALSE;
-
-	gtk_tree_model_get (model, iter, NEMO_LIST_MODEL_FILE_COLUMN, &file, -1);
-	if (file == NULL) {
-		return FALSE;
-	}
-
-	next = *iter;
-	if (!gtk_tree_model_iter_next (model, &next)) {
-		nemo_file_unref (file);
-		return FALSE;
-	}
-
-	gtk_tree_model_get (model, &next, NEMO_LIST_MODEL_FILE_COLUMN, &next_file, -1);
-	if (next_file != NULL) {
-		ret = (list_view_date_group_key (file) != list_view_date_group_key (next_file));
-		nemo_file_unref (next_file);
-	}
-
-	nemo_file_unref (file);
-
-	return ret;
-}
 
 static void
 list_view_group_by_date_changed (GSettings *settings,
