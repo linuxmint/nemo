@@ -28,6 +28,7 @@
 #include <gtk/gtk.h>
 #include <glib/gi18n.h>
 #include <gio/gio.h>
+#include <gio/gunixmounts.h>
 #include <math.h>
 #include <cairo-gobject.h>
 #include <libxapp/xapp-favorites.h>
@@ -1490,6 +1491,74 @@ update_places (NemoPlacesSidebar *sidebar)
         g_object_unref (volume);
     }
     g_list_free (volumes);
+
+    /* Fork addition: include fixed internal mounts (e.g. /mnt/data,
+     * /media/<user>/DATA) that the volume monitor filters out, so
+     * internal partitions appear in Devices with disk-space watches,
+     * like Dolphin's sidebar. The root filesystem is already listed
+     * in the Computer section, so it is not added again here.
+     * remove_duplicate_places() below keeps any volume-backed entry
+     * for the same URI, so removable volumes keep eject support. */
+    {
+        GList *unix_mounts = g_unix_mounts_get (NULL);
+        GList *um;
+
+        for (um = unix_mounts; um != NULL; um = um->next) {
+            GUnixMountEntry *entry = um->data;
+            const gchar *device = g_unix_mount_get_device_path (entry);
+            const gchar *mount_path = g_unix_mount_get_mount_path (entry);
+            gchar *name, *icon, *mount_uri, *tooltip;
+            GFile *mount_file;
+            gboolean is_candidate = FALSE;
+
+            if (device == NULL || mount_path == NULL) {
+                continue;
+            }
+
+            if (!g_str_has_prefix (device, "/dev/") ||
+                g_str_has_prefix (device, "/dev/loop") ||
+                g_str_has_prefix (device, "/dev/snap") ||
+                g_str_has_prefix (device, "/dev/fuse")) {
+                continue;
+            }
+
+            if (g_str_has_prefix (mount_path, "/mnt/") ||
+                g_str_has_prefix (mount_path, "/media/") ||
+                g_str_has_prefix (mount_path, "/run/media/") ||
+                g_str_has_prefix (mount_path, "/home/")) {
+                is_candidate = TRUE;
+            }
+
+            if (!is_candidate) {
+                continue;
+            }
+
+            name = g_unix_mount_guess_name (entry);
+            if (name == NULL || name[0] == '\0') {
+                g_free (name);
+                name = g_path_get_basename (mount_path);
+            }
+
+            icon = g_strdup ("drive-harddisk");
+            mount_file = g_file_new_for_path (mount_path);
+            mount_uri = g_file_get_uri (mount_file);
+            g_object_unref (mount_file);
+            tooltip = g_strdup_printf ("%s (%s)", mount_path, device);
+
+            place_info = new_place_info (PLACES_MOUNTED_VOLUME,
+                                         SECTION_DEVICES,
+                                         name, icon, mount_uri,
+                                         NULL, NULL, NULL, 0, tooltip, TRUE);
+            place_infos = g_list_prepend (place_infos, place_info);
+
+            g_free (icon);
+            g_free (name);
+            g_free (mount_uri);
+            g_free (tooltip);
+        }
+
+        g_list_free_full (unix_mounts, (GDestroyNotify) g_unix_mount_free);
+    }
 
     place_infos = remove_duplicate_places (place_infos);
     place_infos = g_list_sort (place_infos, (GCompareFunc) sort_places_func);
