@@ -105,6 +105,7 @@ typedef struct FileEntry FileEntry;
 
 struct FileEntry {
 	NemoFile *file;
+	gint date_bucket; /* cached bucket_for_time(mtime), fork addition */
 	GHashTable *reverse_map;	/* map from files to GSequenceIter's */
 	NemoDirectory *subdirectory;
 	FileEntry *parent;
@@ -220,7 +221,8 @@ nemo_list_model_get_iter (GtkTreeModel *tree_model, GtkTreeIter *iter, GtkTreePa
 			return FALSE;
 		}
 
-		if (d == 0 && model->details->group_by_date) {
+		if (d == 0 && model->details->group_by_date && model->details->collapsed_groups != NULL &&
+		    g_hash_table_size (model->details->collapsed_groups) > 0) {
 			gint visible_idx = 0;
 			GSequenceIter *scan;
 
@@ -263,65 +265,63 @@ nemo_list_model_get_iter (GtkTreeModel *tree_model, GtkTreeIter *iter, GtkTreePa
 gint
 nemo_list_model_date_bucket_for_time (time_t t)
 {
-    GDateTime *now, *dt;
-    GDate *now_date, *file_date;
-    gint diff_days, bucket;
+    struct tm now_tm, file_tm;
+    time_t now_t;
+    gint diff_days;
+    gint now_julian, file_julian;
+    gint now_week_start, file_week_start;
+    gint month_index_now, month_index_file;
 
     if (t == (time_t) -1) {
         return 9;
     }
 
-    now = g_date_time_new_now_local ();
-    dt = g_date_time_new_from_unix_local ((gint64) t);
-    now_date = g_date_new ();
-    g_date_set_dmy (now_date, g_date_time_get_day_of_month (now), g_date_time_get_month (now), g_date_time_get_year (now));
-    file_date = g_date_new ();
-    g_date_set_dmy (file_date, g_date_time_get_day_of_month (dt), g_date_time_get_month (dt), g_date_time_get_year (dt));
-    diff_days = (gint) g_date_get_julian (now_date) - (gint) g_date_get_julian (file_date);
+    /* Stack-only date math (no GDateTime/GDate allocations): this runs
+     * in model iteration over potentially thousands of files. */
+    now_t = time (NULL);
+    localtime_r (&now_t, &now_tm);
+    localtime_r (&t, &file_tm);
+
+    /* Julian day number (Fliegel-Van Flandern) for diff in days */
+    #define JULIAN_DAY(y, m, d) (1461 * ((y) + 4800 + ((m) - 14) / 12)) / 4 + \
+        (367 * ((m) - 2 - 12 * (((m) - 14) / 12))) / 12 - \
+        (3 * (((y) + 4900 + ((m) - 14) / 12) / 100)) / 4 + (d) - 32075
+
+    now_julian = JULIAN_DAY (now_tm.tm_year + 1900, now_tm.tm_mon + 1, now_tm.tm_mday);
+    file_julian = JULIAN_DAY (file_tm.tm_year + 1900, file_tm.tm_mon + 1, file_tm.tm_mday);
+    diff_days = now_julian - file_julian;
 
     if (diff_days <= 0) {
-        bucket = 0;
-    } else if (diff_days == 1) {
-        bucket = 1;
-    } else if (g_date_time_get_year (dt) == g_date_time_get_year (now) &&
-               g_date_time_get_week_of_year (dt) == g_date_time_get_week_of_year (now)) {
-        bucket = 2;
-    } else {
-        GDateTime *now_ws, *file_ws;
-        gint dow_now = g_date_time_get_day_of_week (now);
-        gint dow_file = g_date_time_get_day_of_week (dt);
-        gint since_sun_now = (dow_now == 7) ? 0 : dow_now;
-        gint since_sun_file = (dow_file == 7) ? 0 : dow_file;
-
-        now_ws = g_date_time_add_days (now, -since_sun_now);
-        file_ws = g_date_time_add_days (dt, -since_sun_file);
-
-        if (g_date_time_get_year (file_ws) == g_date_time_get_year (now_ws) &&
-            g_date_time_get_week_of_year (file_ws) == g_date_time_get_week_of_year (now_ws) - 1) {
-            bucket = 3;
-        } else if (g_date_time_get_year (dt) == g_date_time_get_year (now) &&
-                   g_date_time_get_month (dt) == g_date_time_get_month (now)) {
-            bucket = 4;
-        } else if ((g_date_time_get_year (dt) == g_date_time_get_year (now) && g_date_time_get_month (dt) == g_date_time_get_month (now) - 1) ||
-                   (g_date_time_get_month (now) == 1 && g_date_time_get_year (dt) == g_date_time_get_year (now) - 1 && g_date_time_get_month (dt) == 12)) {
-            bucket = 5;
-        } else if (g_date_time_get_year (dt) == g_date_time_get_year (now)) {
-            bucket = 6;
-        } else if (g_date_time_get_year (dt) == g_date_time_get_year (now) - 1) {
-            bucket = 7;
-        } else {
-            bucket = 8;
-        }
-        g_date_time_unref (now_ws);
-        g_date_time_unref (file_ws);
+        return 0;
+    }
+    if (diff_days == 1) {
+        return 1;
     }
 
-    g_date_free (now_date);
-    g_date_free (file_date);
-    g_date_time_unref (now);
-    g_date_time_unref (dt);
+    now_week_start = now_julian - now_tm.tm_wday;
+    file_week_start = file_julian - file_tm.tm_wday;
+    if (file_week_start == now_week_start) {
+        return 2;
+    }
+    if (file_week_start == now_week_start - 7) {
+        return 3;
+    }
 
-    return bucket;
+    month_index_now = (now_tm.tm_year * 12) + now_tm.tm_mon;
+    month_index_file = (file_tm.tm_year * 12) + file_tm.tm_mon;
+    if (month_index_file == month_index_now) {
+        return 4;
+    }
+    if (month_index_file == month_index_now - 1) {
+        return 5;
+    }
+    if (file_tm.tm_year == now_tm.tm_year) {
+        return 6;
+    }
+    if (file_tm.tm_year == now_tm.tm_year - 1) {
+        return 7;
+    }
+    return 8;
 }
 
 static gint
@@ -330,7 +330,7 @@ model_bucket_for_entry (FileEntry *entry)
     if (entry == NULL || entry->file == NULL) {
         return 9;
     }
-    return nemo_list_model_date_bucket_for_time (nemo_file_get_mtime (entry->file));
+    return entry->date_bucket;
 }
 
 /* A top-level entry is hidden when grouping is on, its bucket is
@@ -357,7 +357,8 @@ model_entry_is_hidden (NemoListModel *model, GSequenceIter *iter)
     GSequenceIter *prev;
     gint bucket;
 
-    if (!model->details->group_by_date || model->details->collapsed_groups == NULL) {
+    if (!model->details->group_by_date || model->details->collapsed_groups == NULL ||
+        g_hash_table_size (model->details->collapsed_groups) == 0) {
         return FALSE;
     }
     if (g_sequence_iter_is_end (iter) || g_sequence_iter_is_begin (iter)) {
@@ -384,7 +385,8 @@ model_entry_is_collapsed_first (NemoListModel *model, GSequenceIter *iter)
     FileEntry *entry;
     gint bucket;
 
-    if (!model->details->group_by_date || model->details->collapsed_groups == NULL) {
+    if (!model->details->group_by_date || model->details->collapsed_groups == NULL ||
+        g_hash_table_size (model->details->collapsed_groups) == 0) {
         return FALSE;
     }
     if (g_sequence_iter_is_end (iter)) {
@@ -434,6 +436,11 @@ model_visible_index (NemoListModel *model, GSequenceIter *target)
 {
     GSequenceIter *iter;
     gint idx = 0;
+
+    if (model->details->collapsed_groups == NULL ||
+        g_hash_table_size (model->details->collapsed_groups) == 0) {
+        return g_sequence_iter_get_position (target);
+    }
 
     for (iter = g_sequence_get_begin_iter (model->details->files);
          !g_sequence_iter_is_end (iter) && iter != target;
@@ -615,7 +622,9 @@ nemo_list_model_get_path (GtkTreeModel *tree_model, GtkTreeIter *iter)
 	ptr = iter->user_data;
 	while (ptr != NULL) {
 		file_entry = g_sequence_get (ptr);
-		if (file_entry->parent == NULL && model->details->group_by_date) {
+		if (file_entry->parent == NULL && model->details->group_by_date &&
+		    model->details->collapsed_groups != NULL &&
+		    g_hash_table_size (model->details->collapsed_groups) > 0) {
 			gtk_tree_path_prepend_index (path, model_visible_index (model, ptr));
 		} else {
 			gtk_tree_path_prepend_index (path, g_sequence_iter_get_position (ptr));
@@ -936,7 +945,9 @@ nemo_list_model_iter_n_children (GtkTreeModel *tree_model, GtkTreeIter *iter)
 		files = file_entry->files;
 	}
 
-	if (iter == NULL && model->details->group_by_date && files != NULL) {
+	if (iter == NULL && model->details->group_by_date && files != NULL &&
+	    model->details->collapsed_groups != NULL &&
+	    g_hash_table_size (model->details->collapsed_groups) > 0) {
 		GSequenceIter *scan;
 		gint count = 0;
 
@@ -1303,12 +1314,35 @@ nemo_list_model_get_sort_column_id (GtkTreeSortable *sortable,
 	return TRUE;
 }
 
+/* Fork addition: expanding all collapsed groups before a resort keeps
+ * the visible row count consistent with the rows_reordered signal. */
+static void
+model_expand_all_groups (NemoListModel *model)
+{
+    GList *buckets, *l;
+
+    if (model->details->collapsed_groups == NULL ||
+        g_hash_table_size (model->details->collapsed_groups) == 0) {
+        return;
+    }
+
+    buckets = g_hash_table_get_keys (model->details->collapsed_groups);
+    for (l = buckets; l != NULL; l = l->next) {
+        nemo_list_model_set_group_collapsed (model, GPOINTER_TO_INT (l->data), FALSE);
+    }
+    g_list_free (buckets);
+}
+
 static void
 nemo_list_model_set_sort_column_id (GtkTreeSortable *sortable, gint sort_column_id, GtkSortType order)
 {
 	NemoListModel *model;
 
 	model = (NemoListModel *)sortable;
+
+	if (model->details->group_by_date) {
+		model_expand_all_groups (model);
+	}
 
 	model->details->sort_attribute = nemo_list_model_get_attribute_from_sort_column_id (model, sort_column_id);
 
@@ -1473,6 +1507,7 @@ nemo_list_model_add_file (NemoListModel *model, NemoFile *file,
 
 	file_entry = g_new0 (FileEntry, 1);
 	file_entry->file = nemo_file_ref (file);
+	file_entry->date_bucket = nemo_list_model_date_bucket_for_time (nemo_file_get_mtime (file));
 	file_entry->parent = NULL;
 	file_entry->subdirectory = NULL;
 	file_entry->files = NULL;
@@ -1623,6 +1658,9 @@ nemo_list_model_file_changed (NemoListModel *model, NemoFile *file,
 	if (!ptr) {
 		return;
 	}
+
+	((FileEntry *) g_sequence_get (ptr))->date_bucket =
+		nemo_list_model_date_bucket_for_time (nemo_file_get_mtime (file));
 
 	pos_before = g_sequence_iter_get_position (ptr);
 
