@@ -1176,7 +1176,7 @@ button_press_callback (GtkWidget *widget, GdkEventButton *event, gpointer callba
                 }
                 nemo_file_unref (file);
 
-                if (is_first) {
+                if (is_first && nemo_list_model_iter_is_top_level (view->details->model, &iter)) {
                     gboolean collapsed = nemo_list_model_is_group_collapsed (view->details->model, bucket);
 
                     nemo_list_model_set_group_collapsed (view->details->model, bucket, !collapsed);
@@ -2548,7 +2548,7 @@ filename_cell_data_func (GtkTreeViewColumn *column,
 		gchar *group_header = NULL;
 		gint bucket_for_collapsed = 9;
 
-		if (view->details->group_by_date_cached) {
+		if (view->details->group_by_date_cached && nemo_list_model_iter_is_top_level (view->details->model, iter)) {
 			gint bucket = nemo_list_model_bucket_for_iter (view->details->model, iter);
 			gboolean first = TRUE;
 			GtkTreeIter prev = *iter;
@@ -2650,6 +2650,9 @@ list_view_row_has_group_header (NemoListView *view, GtkTreeModel *model, GtkTree
     GtkTreeIter prev;
 
     if (!view->details->group_by_date_cached) {
+        return FALSE;
+    }
+    if (!nemo_list_model_iter_is_top_level (NEMO_LIST_MODEL (model), iter)) {
         return FALSE;
     }
 
@@ -4573,6 +4576,7 @@ nemo_list_view_sort_directories_first_changed (NemoView *view)
 	list_view = NEMO_LIST_VIEW (view);
 
 	nemo_list_model_set_should_sort_directories_first (list_view->details->model,
+							 list_view->details->group_by_date_cached ? FALSE :
 							 nemo_view_should_sort_directories_first (view));
 }
 
@@ -4584,6 +4588,7 @@ nemo_list_view_sort_favorites_first_changed (NemoView *view)
 	list_view = NEMO_LIST_VIEW (view);
 
 	nemo_list_model_set_should_sort_favorites_first (list_view->details->model,
+							 list_view->details->group_by_date_cached ? FALSE :
 							 nemo_view_should_sort_favorites_first (view));
 }
 

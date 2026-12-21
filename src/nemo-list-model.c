@@ -373,30 +373,59 @@ nemo_list_model_date_bucket_label (gint bucket)
 static gboolean
 model_entry_is_hidden (NemoListModel *model, GSequenceIter *iter)
 {
-    FileEntry *entry;
-    GSequenceIter *prev;
+    FileEntry *entry, *top;
     gint bucket;
 
     if (!model->details->group_by_date || model->details->collapsed_groups == NULL ||
         g_hash_table_size (model->details->collapsed_groups) == 0) {
         return FALSE;
     }
-    if (g_sequence_iter_is_end (iter) || g_sequence_iter_is_begin (iter)) {
+    if (g_sequence_iter_is_end (iter)) {
         return FALSE;
     }
 
     entry = g_sequence_get (iter);
-    if (entry == NULL || entry->parent != NULL) {
+    if (entry == NULL) {
         return FALSE;
     }
 
-    bucket = model_bucket_for_entry (entry);
+    /* Find the top-level ancestor. Descendants of a collapsed group's
+     * folder are hidden along with it; the top-level entry itself is
+     * only hidden when it is not the first row of its bucket (the
+     * first row carries the group header). */
+    top = entry;
+    while (top->parent != NULL) {
+        top = top->parent;
+    }
+
+    bucket = model_bucket_for_entry (top);
     if (!g_hash_table_contains (model->details->collapsed_groups, GINT_TO_POINTER (bucket))) {
         return FALSE;
     }
 
-    prev = g_sequence_iter_prev (iter);
-    return model_bucket_for_entry (g_sequence_get (prev)) == bucket;
+    if (entry != top) {
+        return TRUE;
+    }
+
+    if (g_sequence_iter_is_begin (top->ptr)) {
+        return FALSE;
+    }
+
+    return model_bucket_for_entry (g_sequence_get (g_sequence_iter_prev (top->ptr))) == bucket;
+}
+
+gboolean
+nemo_list_model_iter_is_top_level (NemoListModel *model, GtkTreeIter *iter)
+{
+    FileEntry *entry;
+
+    g_return_val_if_fail (NEMO_IS_LIST_MODEL (model), FALSE);
+    g_return_val_if_fail (iter != NULL, FALSE);
+    if (g_sequence_iter_is_end (iter->user_data)) {
+        return FALSE;
+    }
+    entry = g_sequence_get (iter->user_data);
+    return entry != NULL && entry->parent == NULL;
 }
 
 static gboolean
