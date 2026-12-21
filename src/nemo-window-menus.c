@@ -1571,12 +1571,29 @@ static const GtkActionEntry main_entries[] = {
   { "Toolbar List", NULL, N_("Toolbar") }
 };
 
+static void
+action_group_by_date_callback (GtkAction *action,
+                               gpointer callback_data)
+{
+    GSettings *settings;
+
+    settings = g_settings_new ("org.nemo.list-view");
+    g_settings_set_boolean (settings, "group-by-date",
+                            gtk_toggle_action_get_active (GTK_TOGGLE_ACTION (action)));
+    g_object_unref (settings);
+}
+
 static const GtkToggleActionEntry main_toggle_entries[] = {
   /* name, stock id */         { "Show Hidden Files", NULL,
   /* label, accelerator */       N_("Show _Hidden Files"), "<control>H",
   /* tooltip */                  N_("Toggle the display of hidden files in the current window"),
                                  G_CALLBACK (action_show_hidden_files_callback),
                                  TRUE },
+  /* name, stock id */     { "Group by Date", NULL,
+  /* label, accelerator */   N_("Group _by Date"), NULL,
+  /* tooltip */              N_("Group files in the current list view by modification date"),
+                             G_CALLBACK (action_group_by_date_callback),
+                             FALSE },
   /* name, stock id */     { "Show Hide Toolbar", NULL,
   /* label, accelerator */   N_("_Main Toolbar"), NULL,
   /* tooltip */              N_("Change the visibility of this window's main toolbar"),
@@ -2008,6 +2025,20 @@ nemo_window_initialize_menus (NemoWindow *window)
                                       g_settings_get_boolean (nemo_preferences,
                                       NEMO_PREFERENCES_SHOW_HIDDEN_FILES));
         g_signal_handlers_unblock_by_func (action, action_show_hidden_files_callback, window);
+    }
+
+    action = gtk_action_group_get_action (action_group, NEMO_ACTION_GROUP_BY_DATE);
+
+    if (NEMO_IS_DESKTOP_WINDOW (window)) {
+        gtk_action_set_visible (action, FALSE);
+    } else {
+        GSettings *lv_settings = g_settings_new ("org.nemo.list-view");
+
+        g_signal_handlers_block_by_func (action, action_group_by_date_callback, window);
+        gtk_toggle_action_set_active (GTK_TOGGLE_ACTION (action),
+                                      g_settings_get_boolean (lv_settings, "group-by-date"));
+        g_signal_handlers_unblock_by_func (action, action_group_by_date_callback, window);
+        g_object_unref (lv_settings);
     }
 
     g_signal_connect_object ( NEMO_WINDOW (window), "notify::sidebar-view-id",

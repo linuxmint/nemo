@@ -154,6 +154,7 @@
 #define NEMO_ACTION_PLUGIN_MANAGER "NemoPluginManager"
 
 #define NEMO_ACTION_SHOW_THUMBNAILS "Show Thumbnails"
+#define NEMO_ACTION_GROUP_BY_DATE "Group by Date"
 #define NEMO_ACTION_SHOW_FULL_CONTEXT_MENU "ShowFullContextMenu"
 
 #define NEMO_ACTION_PIN_FILE        "Pin File"
