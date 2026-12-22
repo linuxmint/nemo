@@ -65,6 +65,7 @@ typedef struct {
 
 	/* Whether this item was selected before rubberbanding. */
 	eel_boolean_bit was_selected_before_rubberband : 1;
+	eel_boolean_bit was_inside_path : 1;
 
 	/* Whether this item is visible in the view. */
 	eel_boolean_bit is_visible : 1;

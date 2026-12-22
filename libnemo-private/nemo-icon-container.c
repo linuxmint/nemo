@@ -1237,6 +1237,129 @@ rubberband_select (NemoIconContainer *container,
 	}
 }
 
+/* Freeform path (brush) selection.
+ *
+ * The icon view feeds us the points of a stroke. Every segment is walked in
+ * small steps so a fast stroke can't jump over an icon, and an icon is toggled
+ * only when the stroke ENTERS it: first entry selects, the next entry
+ * deselects, and so on.
+ */
+#define PATH_SELECT_STEP         4   /* pixels between probes along a segment */
+#define PATH_SELECT_EXIT_MARGIN  6   /* slack before an icon counts as "left" */
+
+static gboolean
+path_probe_hits_icon (NemoIcon *icon, double x, double y, int margin)
+{
+	EelCanvas *canvas;
+	EelIRect rect;
+	double world_x, world_y;
+
+	canvas = EEL_CANVAS_ITEM (icon->item)->canvas;
+	eel_canvas_window_to_world (canvas, x, y, &world_x, &world_y);
+	eel_canvas_w2c (canvas, world_x, world_y, &rect.x0, &rect.y0);
+
+	rect.x1 = rect.x0 + 1 + margin;
+	rect.y1 = rect.y0 + 1 + margin;
+	rect.x0 -= margin;
+	rect.y0 -= margin;
+
+	return nemo_icon_canvas_item_hit_test_rectangle (icon->item, rect);
+}
+
+static gboolean
+path_select_probe (NemoIconContainer *container, double x, double y)
+{
+	GList *p;
+	NemoIcon *icon;
+	gboolean inside, changed;
+
+	changed = FALSE;
+
+	for (p = container->details->icons; p != NULL; p = p->next) {
+		icon = p->data;
+
+		if (icon->was_inside_path) {
+			/* Still "inside" until the probe is clear of the icon by a margin. */
+			inside = path_probe_hits_icon (icon, x, y, PATH_SELECT_EXIT_MARGIN);
+		} else {
+			inside = path_probe_hits_icon (icon, x, y, 0);
+			if (inside) {
+				changed |= icon_set_selected (container, icon, !icon->is_selected);
+			}
+		}
+
+		icon->was_inside_path = inside;
+	}
+
+	return changed;
+}
+
+void
+nemo_icon_container_path_select_begin (NemoIconContainer *container,
+				       double x, double y)
+{
+	GList *p;
+
+	nemo_icon_container_unselect_all (container);
+
+	for (p = container->details->icons; p != NULL; p = p->next) {
+		((NemoIcon *) p->data)->was_inside_path = FALSE;
+	}
+
+	if (path_select_probe (container, x, y)) {
+		g_signal_emit (container, signals[SELECTION_CHANGED], 0);
+	}
+}
+
+void
+nemo_icon_container_path_select_move (NemoIconContainer *container,
+				      double x0, double y0,
+				      double x1, double y1)
+{
+	double dx, dy, t;
+	int i, steps;
+	gboolean changed;
+
+	dx = x1 - x0;
+	dy = y1 - y0;
+	steps = MAX (1, (int) ceil (sqrt (dx * dx + dy * dy) / PATH_SELECT_STEP));
+	changed = FALSE;
+
+	for (i = 1; i <= steps; i++) {
+		t = (double) i / steps;
+		changed |= path_select_probe (container, x0 + dx * t, y0 + dy * t);
+	}
+
+	if (changed) {
+		g_signal_emit (container, signals[SELECTION_CHANGED], 0);
+	}
+}
+
+void
+nemo_icon_container_path_select_end (NemoIconContainer *container)
+{
+	GList *p;
+
+	for (p = container->details->icons; p != NULL; p = p->next) {
+		((NemoIcon *) p->data)->was_inside_path = FALSE;
+	}
+}
+
+gboolean
+nemo_icon_container_is_point_on_icon (NemoIconContainer *container,
+      double x, double y)
+{
+GList *p;
+
+for (p = container->details->icons; p != NULL; p = p->next) {
+if (path_probe_hits_icon (p->data, x, y, 0)) {
+return TRUE;
+}
+}
+
+return FALSE;
+}
+
 static int
 rubberband_timeout_callback (gpointer data)
 {
