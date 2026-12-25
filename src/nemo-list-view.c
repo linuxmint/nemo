@@ -1718,9 +1718,18 @@ cell_renderer_editing_started_cb (GtkCellRenderer *renderer,
 				  NemoListView *list_view)
 {
 	GtkEntry *entry;
+	PangoAttrList *attrs;
+	gdouble scale;
 
 	entry = GTK_ENTRY (editable);
 	list_view->details->editable_widget = editable;
+
+	/* Match the font size of the cell at the current zoom level */
+	g_object_get (renderer, "scale", &scale, NULL);
+	attrs = pango_attr_list_new ();
+	pango_attr_list_insert (attrs, pango_attr_scale_new (scale));
+	gtk_entry_set_attributes (entry, attrs);
+	pango_attr_list_unref (attrs);
 
 	/* Free a previously allocated original_name */
 	g_free (list_view->details->original_name);
