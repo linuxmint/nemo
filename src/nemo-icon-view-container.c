@@ -1769,6 +1769,9 @@ nemo_icon_view_container_finish_adding_new_icons (NemoIconContainer *container)
     NemoIcon *icon;
     double bottom;
     gint current_monitor;
+    GHashTable *icon_index_map;
+    guint batch_size;
+    guint remaining;
 
     new_icons = container->details->new_icons;
     container->details->new_icons = NULL;
@@ -1778,6 +1781,34 @@ nemo_icon_view_container_finish_adding_new_icons (NemoIconContainer *container)
     /* Position most icons (not unpositioned manual-layout icons). */
     new_icons = g_list_reverse (new_icons);
     no_position_icons = semi_position_icons = NULL;
+    /* Batch icons are at the head of details->icons in reverse order here;
+     * index = batch_size - 1 - position_in_new_icons. Build only B entries. */
+    icon_index_map = g_hash_table_new (g_direct_hash, g_direct_equal);
+    batch_size = g_list_length (new_icons);
+    remaining = batch_size;
+    for (p = new_icons; p != NULL; p = p->next) {
+        g_hash_table_insert (icon_index_map, p->data, GUINT_TO_POINTER (remaining));
+        remaining--;
+    }
+#ifndef G_DISABLE_ASSERT
+    {
+        GList *list_it = container->details->icons;
+        GList *batch_it = g_list_last (new_icons);
+        guint index = 0;
+
+        g_assert_cmpuint (g_hash_table_size (icon_index_map), ==, batch_size);
+        for (; index < batch_size && list_it != NULL && batch_it != NULL;
+             index++, list_it = list_it->next, batch_it = batch_it->prev) {
+            g_assert (list_it->data == batch_it->data);
+            g_assert (GPOINTER_TO_UINT (g_hash_table_lookup (icon_index_map, list_it->data)) == index + 1);
+        }
+        g_assert_cmpuint (index, ==, batch_size);
+    }
+#endif
+    if (container->details->icon_index_map != NULL) {
+        g_hash_table_destroy (container->details->icon_index_map);
+    }
+    container->details->icon_index_map = icon_index_map;
     for (p = new_icons; p != NULL; p = p->next) {
         icon = p->data;
         nemo_icon_container_update_icon (container, icon);
@@ -1790,6 +1821,7 @@ nemo_icon_view_container_finish_adding_new_icons (NemoIconContainer *container)
 
         nemo_icon_container_finish_adding_icon (container, icon);
     }
+    nemo_icon_container_clear_icon_index_map (container);
     g_list_free (new_icons);
 
     if (semi_position_icons != NULL) {

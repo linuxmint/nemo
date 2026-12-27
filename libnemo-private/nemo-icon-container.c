@@ -2851,6 +2851,10 @@ finalize (GObject *object)
                                           tooltip_prefs_changed_callback,
                                           object);
 
+	if (details->icon_index_map != NULL) {
+		g_hash_table_destroy (details->icon_index_map);
+		details->icon_index_map = NULL;
+	}
 	g_hash_table_destroy (details->icon_set);
 	details->icon_set = NULL;
 
@@ -5418,6 +5422,10 @@ nemo_icon_container_clear (NemoIconContainer *container)
 	details->icons = NULL;
 	g_list_free (details->new_icons);
 	details->new_icons = NULL;
+	if (details->icon_index_map != NULL) {
+		g_hash_table_destroy (details->icon_index_map);
+		details->icon_index_map = NULL;
+	}
 
  	g_hash_table_destroy (details->icon_set);
  	details->icon_set = g_hash_table_new (g_direct_hash, g_direct_equal);
@@ -7726,7 +7734,16 @@ nemo_icon_container_accessible_icon_added_cb (NemoIconContainer *container,
 		atk_parent = ATK_OBJECT (data);
 		atk_child = atk_gobject_accessible_for_object
 			(G_OBJECT (icon->item));
-		index = g_list_index (container->details->icons, icon);
+		index = -1;
+		if (container->details->icon_index_map != NULL) {
+			gpointer val = g_hash_table_lookup (container->details->icon_index_map, icon);
+			if (val != NULL) {
+				index = (int) GPOINTER_TO_UINT (val) - 1;
+			}
+		}
+		if (index < 0) {
+			index = g_list_index (container->details->icons, icon);
+		}
 
 		g_signal_emit_by_name (atk_parent, "children_changed::add",
 				       index, atk_child, NULL);
@@ -7748,6 +7765,8 @@ nemo_icon_container_accessible_icon_removed_cb (NemoIconContainer *container,
 		atk_parent = ATK_OBJECT (data);
 		atk_child = atk_gobject_accessible_for_object
 			(G_OBJECT (icon->item));
+		/* Removal happens after icon is detached from details->icons, so a
+		 * batch index map may be stale; keep the original linear lookup. */
 		index = g_list_index (container->details->icons, icon);
 
 		g_signal_emit_by_name (atk_parent, "children_changed::remove",
@@ -8281,6 +8300,15 @@ nemo_icon_container_icon_raise (NemoIconContainer *container, NemoIcon *icon)
     band = container->details->rubberband_info.selection_rectangle;
 
     eel_canvas_item_send_behind (item, band);
+}
+
+void
+nemo_icon_container_clear_icon_index_map (NemoIconContainer *container)
+{
+	if (container->details->icon_index_map != NULL) {
+		g_hash_table_destroy (container->details->icon_index_map);
+		container->details->icon_index_map = NULL;
+	}
 }
 
 void
