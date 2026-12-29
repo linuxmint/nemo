@@ -439,6 +439,11 @@
       <default>false</default>
       <summary>If true, double click left on blank area will go to parent folder</summary>
     </key>
+    <key name="legacy-interactive-search" type="b">
+      <default>false</default>
+      <summary>If true, typing in a folder selects matching files instead of filtering the view</summary>
+      <description>If set to true, typing in a file view opens a small popup entry and selects the first file whose name begins with the typed text, leaving all files visible. If set to false, typing opens the filter bar and hides files that don't match.</description>
+    </key>
     <key name="enable-mime-actions-make-executable" type="b">
       <default>false</default>
       <summary>Display the 'Make executable and run' button in the mime-action dialog (open an unknown filetype)</summary>

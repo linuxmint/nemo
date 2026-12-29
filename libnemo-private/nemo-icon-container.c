@@ -3719,6 +3719,16 @@ motion_notify_event (GtkWidget *widget,
 	return GTK_WIDGET_CLASS (nemo_icon_container_parent_class)->motion_notify_event (widget, event);
 }
 
+/* The desktop always uses the interactive search popup. Other containers use
+ * the filter bar unless the user has opted for the old behavior. */
+static gboolean
+use_interactive_search (NemoIconContainer *container)
+{
+    return nemo_icon_container_get_is_desktop (container) ||
+           g_settings_get_boolean (nemo_preferences,
+                                   NEMO_PREFERENCES_LEGACY_INTERACTIVE_SEARCH);
+}
+
 static void
 nemo_icon_container_search_position_func (NemoIconContainer *container,
 					      GtkWidget *search_dialog)
@@ -3728,11 +3738,9 @@ nemo_icon_container_search_position_func (NemoIconContainer *container,
     gint cont_width, cont_height;
     GdkWindow *cont_window;
     GtkRequisition requisition;
+    gboolean is_desktop;
 
-    /* Desktop containers only: every other container forwards keypresses to the
-     * filter bar rather than starting an interactive search, so nothing else
-     * reaches here - see nemo_icon_container_key_press_event ().
-     */
+    is_desktop = nemo_icon_container_get_is_desktop (container);
     cont_window = gtk_widget_get_window (GTK_WIDGET (container));
 
     gtk_widget_realize (search_dialog);
@@ -3743,8 +3751,14 @@ nemo_icon_container_search_position_func (NemoIconContainer *container,
 
     gtk_widget_get_preferred_size (search_dialog, &requisition, NULL);
 
+    /* Bottom right corner: inside the container on the desktop, just below it
+     * in a window. */
     x = cont_x + cont_width - requisition.width;
-    y = cont_y + cont_height - requisition.height;
+    y = cont_y + cont_height;
+
+    if (is_desktop) {
+        y -= requisition.height;
+    }
 
     if (eel_check_is_wayland ()) {
         GtkWidget *toplevel = gtk_widget_get_toplevel (GTK_WIDGET (container));
@@ -3763,9 +3777,20 @@ nemo_icon_container_search_position_func (NemoIconContainer *container,
                                  &anchor_rect,
                                  GDK_GRAVITY_NORTH_WEST,
                                  GDK_GRAVITY_NORTH_WEST,
-                                 0,
+                                 is_desktop ? 0 : GDK_ANCHOR_SLIDE,
                                  0, 0);
         return;
+    }
+
+    if (!is_desktop) {
+        GdkRectangle monitor;
+
+        /* Keep the popup on screen when the window is partly off it. */
+        nemo_desktop_utils_get_monitor_work_rect (nemo_desktop_utils_get_monitor_for_widget (GTK_WIDGET (container)),
+                                                  &monitor);
+
+        x = MAX (MIN (x, monitor.x + monitor.width - requisition.width), monitor.x);
+        y = MAX (MIN (y, monitor.y + monitor.height - requisition.height), monitor.y);
     }
 
     gdk_window_move (gtk_widget_get_window (search_dialog), x, y);
@@ -4213,7 +4238,7 @@ nemo_icon_container_ensure_interactive_directory (NemoIconContainer *container)
 
 	gtk_widget_realize (container->details->search_entry);
 
-    if (eel_check_is_wayland () && nemo_icon_container_get_is_desktop (container)) {
+    if (eel_check_is_wayland ()) {
         GdkRectangle anchor_rect = { 0, 0, 1, 1 };
 
         gdk_window_move_to_rect (gtk_widget_get_window (container->details->search_window),
@@ -4369,7 +4394,7 @@ key_press_event (GtkWidget *widget,
 			}
 			break;
 		case GDK_KEY_space:
-			if (!nemo_icon_container_get_is_desktop (container)) {
+			if (!use_interactive_search (container)) {
 				gboolean filter_handled = FALSE;
 				g_signal_emit (container, signals[CHECK_FILTER_EVENT], 0, (GdkEvent *) event, &filter_handled);
 				if (filter_handled) {
@@ -4437,19 +4462,18 @@ key_press_event (GtkWidget *widget,
 		handled = GTK_WIDGET_CLASS (nemo_icon_container_parent_class)->key_press_event (widget, event);
 	}
 
-	/* For non-desktop containers, forward keypresses to the filter bar.
-	 * The signal handler validates the keypress and returns TRUE if handled.
-	 * Desktop containers keep the old interactive search behavior. */
+	/* Forward keypresses to the filter bar. The signal handler validates the
+	 * keypress and returns TRUE if handled. Desktop containers, and all others
+	 * if the user prefers it, use the interactive search popup instead. */
 	if (!handled &&
 	    event->keyval != GDK_KEY_asciitilde &&
 	    event->keyval != GDK_KEY_KP_Divide &&
 	    event->keyval != GDK_KEY_slash &&
 	    event->keyval != GDK_KEY_Delete) {
 
-	    if (!nemo_icon_container_get_is_desktop (container)) {
+	    if (!use_interactive_search (container)) {
 	        g_signal_emit (container, signals[CHECK_FILTER_EVENT], 0, (GdkEvent *) event, &handled);
-	    } else {
-	        /* Desktop: old interactive search behavior */
+	    } else if (event->keyval != GDK_KEY_BackSpace) {
 	        GdkEvent *new_event;
 	        GdkWindow *window;
 	        char *old_text;

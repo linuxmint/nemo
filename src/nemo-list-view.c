@@ -2581,7 +2581,10 @@ create_and_set_up_tree_view (NemoListView *view)
 							(GDestroyNotify) g_free,
 							NULL);
 
-	gtk_tree_view_set_enable_search (view->details->tree_view, FALSE);
+    /* GtkTreeView's own type-ahead search, used in place of the filter bar */
+    g_settings_bind (nemo_preferences, NEMO_PREFERENCES_LEGACY_INTERACTIVE_SEARCH,
+                     view->details->tree_view, "enable-search",
+                     G_SETTINGS_BIND_GET);
 
 	/* Don't handle backspace key. It's used to open the parent folder. */
 	binding_set = gtk_binding_set_by_class (GTK_WIDGET_GET_CLASS (view->details->tree_view));

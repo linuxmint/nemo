@@ -354,6 +354,7 @@ static void     load_directory                                 (NemoView      *v
 								NemoDirectory    *directory);
 static void     nemo_view_apply_filter                         (NemoView      *view);
 static void     reset_filter_state                             (NemoView      *view);
+static void     legacy_search_changed_callback                 (NemoView      *view);
 
 static void     nemo_view_merge_menus                      (NemoView      *view);
 static void     nemo_view_unmerge_menus                    (NemoView      *view);
@@ -2823,6 +2824,10 @@ nemo_view_init (NemoView *view)
 				 G_CALLBACK (nemo_view_update_menus), view, G_CONNECT_SWAPPED);
 
 	gtk_widget_show (GTK_WIDGET (view));
+
+	g_signal_connect_object (nemo_preferences,
+				 "changed::" NEMO_PREFERENCES_LEGACY_INTERACTIVE_SEARCH,
+				 G_CALLBACK (legacy_search_changed_callback), view, G_CONNECT_SWAPPED);
 
 	g_signal_connect_swapped (nemo_preferences,
 				  "changed::" NEMO_PREFERENCES_ENABLE_DELETE,
@@ -11136,8 +11141,19 @@ get_filter_bar (NemoView *view)
 }
 
 static gboolean
+use_legacy_search (void)
+{
+    return g_settings_get_boolean (nemo_preferences,
+                                   NEMO_PREFERENCES_LEGACY_INTERACTIVE_SEARCH);
+}
+
+static gboolean
 filter_allowed (NemoView *view)
 {
+    if (use_legacy_search ()) {
+        return FALSE;
+    }
+
     if (view->details->model != NULL &&
         NEMO_IS_SEARCH_DIRECTORY (view->details->model)) {
         return FALSE;
@@ -11189,7 +11205,7 @@ filter_key_widget_focus_change_cb (GtkWidget     *widget,
     NemoFilterBar *bar = get_filter_bar (view);
 
     if (bar != NULL) {
-        nemo_filter_bar_set_im_focus (bar, event->in);
+        nemo_filter_bar_set_im_focus (bar, event->in && !use_legacy_search ());
     }
 
     return FALSE;
@@ -11309,11 +11325,30 @@ nemo_view_set_filter_bar (NemoView      *view,
                 nemo_filter_bar_set_client_widget (filter_bar, key_widget);
             }
 
-            nemo_filter_bar_set_im_focus (filter_bar, gtk_widget_has_focus (key_widget));
+            nemo_filter_bar_set_im_focus (filter_bar,
+                                          gtk_widget_has_focus (key_widget) && !use_legacy_search ());
         }
 
         g_signal_connect_object (filter_bar, "commit",
                                  G_CALLBACK (filter_bar_commit_cb), view, 0);
+    }
+}
+
+static void
+legacy_search_changed_callback (NemoView *view)
+{
+    NemoFilterBar *bar = get_filter_bar (view);
+
+    /* Don't strand an active filter that can no longer be edited. */
+    nemo_view_clear_filter (view);
+    view->details->filter_navigation_blocked = FALSE;
+
+    if (bar != NULL) {
+        nemo_filter_bar_reset_im (bar);
+        nemo_filter_bar_set_im_focus (bar,
+                                      !use_legacy_search () &&
+                                      view->details->filter_key_widget != NULL &&
+                                      gtk_widget_has_focus (view->details->filter_key_widget));
     }
 }
 
