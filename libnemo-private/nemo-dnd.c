@@ -452,6 +452,8 @@ uri_contains_desktop (const gchar *uri)
         return TRUE;
     }
 
+    g_free (real_desktop_uri);
+
     return FALSE;
 }
 
