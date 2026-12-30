@@ -2869,9 +2869,7 @@ nemo_icon_view_create (NemoWindowSlot *slot)
 	view = g_object_new (NEMO_TYPE_ICON_VIEW,
 			     "window-slot", slot,
 			     NULL);
-#if GTK_CHECK_VERSION (3, 20, 0)
 	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET(view)), GTK_STYLE_CLASS_VIEW);
-#endif
 
     set_compact_view (view, FALSE);
 
@@ -2886,9 +2884,7 @@ nemo_compact_view_create (NemoWindowSlot *slot)
 	view = g_object_new (NEMO_TYPE_ICON_VIEW,
 			     "window-slot", slot,
 			     NULL);
-#if GTK_CHECK_VERSION (3, 20, 0)
 	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET(view)), GTK_STYLE_CLASS_VIEW);
-#endif
 
     set_compact_view (view, TRUE);
 

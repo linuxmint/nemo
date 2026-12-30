@@ -295,10 +295,8 @@ nemo_desktop_icon_view_class_init (NemoDesktopIconViewClass *class)
 	vclass->get_view_id = real_get_id;
     vclass->add_file = real_add_file;
 
-#if GTK_CHECK_VERSION(3, 21, 0)
 	GtkWidgetClass *wclass = GTK_WIDGET_CLASS (class);
 	gtk_widget_class_set_css_name (wclass, "nemo-desktop-icon-view");
-#endif
 	g_type_class_add_private (class, sizeof (NemoDesktopIconViewDetails));
 }
 

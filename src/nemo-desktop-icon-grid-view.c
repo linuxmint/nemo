@@ -378,10 +378,8 @@ nemo_desktop_icon_grid_view_class_init (NemoDesktopIconGridViewClass *class)
     vclass->file_changed = nemo_desktop_icon_grid_view_file_changed;
     vclass->remove_file = nemo_desktop_icon_grid_view_remove_file;
 
-#if GTK_CHECK_VERSION(3, 21, 0)
 	GtkWidgetClass *wclass = GTK_WIDGET_CLASS (class);
 	gtk_widget_class_set_css_name (wclass, "nemo-desktop-icon-view");
-#endif
 	g_type_class_add_private (class, sizeof (NemoDesktopIconGridViewDetails));
 }
 
