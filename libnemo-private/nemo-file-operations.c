@@ -3968,8 +3968,10 @@ remove_incomplete_file (const char        *path,
                         const struct stat *created)
 {
     struct stat current;
+    gint64 end_time;
     gulong delay;
 
+    end_time = g_get_monotonic_time () + 2 * G_USEC_PER_SEC;
     for (delay = G_USEC_PER_SEC / 10; ; delay *= 2) {
         if (lstat (path, &current) == 0) {
             if (current.st_dev != created->st_dev ||
@@ -3979,11 +3981,14 @@ remove_incomplete_file (const char        *path,
             if (unlink (path) == 0) {
                 return TRUE;
             }
+            if (errno == EACCES || errno == EPERM) {
+                return FALSE;
+            }
         } else if (errno == ENOENT) {
             return TRUE;
         }
 
-        if (delay > G_USEC_PER_SEC) {
+        if (g_get_monotonic_time () + (gint64) delay > end_time) {
             return FALSE;
         }
         g_usleep (delay);
@@ -5550,8 +5555,9 @@ copy_move_file (CopyMoveJob *copy_job,
 
 		/* Be done with everything that was copied to that directory */
 		drain_small_file_copier (copy_job);
-		if (job_aborted (job) || !is_dir (dest_dir)) {
-			/* That could have replaced dest_dir itself */
+		if (job_aborted (job) ||
+		    g_file_query_file_type (dest_dir, G_FILE_QUERY_INFO_NONE, NULL) == G_FILE_TYPE_REGULAR) {
+			/* That could have replaced dest_dir itself by a file */
 			goto out;
 		}
 
