@@ -60,11 +60,6 @@ EelIRect eel_irect_offset_by         (EelIRect        rectangle,
 EelIRect eel_irect_scale_by          (EelIRect        rectangle,
 				      double          scale);
 gboolean eel_irect_is_empty          (const EelIRect *rectangle);
-gboolean eel_irect_contains_point    (EelIRect        outer_rectangle,
-				      int             x,
-				      int             y);
-int      eel_irect_get_width         (EelIRect        rectangle);
-int      eel_irect_get_height        (EelIRect        rectangle);
 
 void eel_drect_union (EelDRect       *dest,
 		      const EelDRect *src1,

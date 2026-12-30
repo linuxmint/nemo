@@ -151,24 +151,6 @@ eel_accessibility_get_atk_object (gpointer object)
 }
 
 /**
- * eel_accessibilty_for_object:
- * @object: a GObject of some sort
- * 
- * gets an AtkObject associated with a GObject and if it doesn't
- * exist creates a suitable accessible object.
- * 
- * Return value: an associated accessible.
- **/
-AtkObject *
-eel_accessibility_for_object (gpointer object)
-{
-	if (GTK_IS_WIDGET (object))
-		return gtk_widget_get_accessible (object);
-
-	return atk_gobject_accessible_for_object (object);
-}
-
-/**
  * eel_accessibility_get_gobject:
  * @object: an AtkObject
  * 

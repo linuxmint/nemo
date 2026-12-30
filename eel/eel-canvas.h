@@ -258,19 +258,7 @@ void eel_canvas_item_ungrab (EelCanvasItem *item, guint32 etime);
 /* These functions convert from a coordinate system to another.  "w" is world
  * coordinates and "i" is item coordinates.
  */
-void eel_canvas_item_w2i (EelCanvasItem *item, double *x, double *y);
 void eel_canvas_item_i2w (EelCanvasItem *item, double *x, double *y);
-
-/* Remove the item from its parent group and make the new group its parent.  The
- * item will be put on top of all the items in the new group.  The item's
- * coordinates relative to its new parent to *not* change -- this means that the
- * item could potentially move on the screen.
- * 
- * The item and the group must be in the same canvas.  An item cannot be
- * reparented to a group that is the item itself or that is an inferior of the
- * item.
- */
-void eel_canvas_item_reparent (EelCanvasItem *item, EelCanvasGroup *new_group);
 
 /* Used to send all of the keystroke events to a specific item as well as
  * GDK_FOCUS_CHANGE events.
@@ -439,15 +427,6 @@ struct _EelCanvasClass {
 /* Standard Gtk function */
 GType eel_canvas_get_type (void) G_GNUC_CONST;
 
-/* Creates a new canvas.  You should check that the canvas is created with the
- * proper visual and colormap.  Any visual will do unless you intend to insert
- * gdk_imlib images into it, in which case you should use the gdk_imlib visual.
- *
- * You should call eel_canvas_set_scroll_region() soon after calling this
- * function to set the desired scrolling limits for the canvas.
- */
-GtkWidget *eel_canvas_new (void);
-
 /* Returns the root canvas item group of the canvas */
 EelCanvasGroup *eel_canvas_root (EelCanvas *canvas);
 
@@ -462,27 +441,11 @@ void eel_canvas_get_scroll_region (EelCanvas *canvas,
 /* Sets the number of pixels that correspond to one unit in world coordinates */
 void eel_canvas_set_pixels_per_unit (EelCanvas *canvas, double n);
 
-/* Wether the canvas centers the scroll region if it is smaller than the window  */
-void eel_canvas_set_center_scroll_region (EelCanvas *canvas, gboolean center_scroll_region);
-
-/* Scrolls the canvas to the specified offsets, given in canvas pixel coordinates */
-void eel_canvas_scroll_to (EelCanvas *canvas, int cx, int cy);
-
 /* Returns the scroll offsets of the canvas in canvas pixel coordinates.  You
  * can specify NULL for any of the values, in which case that value will not be
  * queried.
  */
 void eel_canvas_get_scroll_offsets (EelCanvas *canvas, int *cx, int *cy);
-
-/* Requests that the canvas be repainted immediately instead of in the idle
- * loop.
- */
-void eel_canvas_update_now (EelCanvas *canvas);
-
-/* Returns the item that is at the specified position in world coordinates, or
- * NULL if no item is there.
- */
-EelCanvasItem *eel_canvas_get_item_at (EelCanvas *canvas, double x, double y);
 
 /* For use only by item type implementations.  Request that the canvas
  * eventually redraw the specified region, specified in canvas pixel

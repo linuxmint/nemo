@@ -114,25 +114,19 @@ void                  eel_editable_label_set_text             (EelEditableLabel 
 const gchar*          eel_editable_label_get_text             (EelEditableLabel *label);
 void                  eel_editable_label_set_justify          (EelEditableLabel *label,
 							       GtkJustification  jtype);
-GtkJustification      eel_editable_label_get_justify          (EelEditableLabel *label);
 void                  eel_editable_label_set_line_wrap        (EelEditableLabel *label,
 							       gboolean          wrap);
 void                  eel_editable_label_set_line_wrap_mode   (EelEditableLabel *label,
 							       PangoWrapMode     mode);
-gboolean              eel_editable_label_get_line_wrap        (EelEditableLabel *label);
 void                  eel_editable_label_set_draw_outline     (EelEditableLabel *label,
 							       gboolean          wrap);
 void                  eel_editable_label_select_region        (EelEditableLabel *label,
 							       gint              start_offset,
 							       gint              end_offset);
-gboolean              eel_editable_label_get_selection_bounds (EelEditableLabel *label,
-							       gint             *start,
-							       gint             *end);
 PangoLayout *         eel_editable_label_get_layout           (EelEditableLabel *label);
 void                  eel_editable_label_get_layout_offsets   (EelEditableLabel *label,
 							       gint             *x,
 							       gint             *y);
-PangoFontDescription *eel_editable_label_get_font_description (EelEditableLabel *label);
 void                  eel_editable_label_set_font_description (EelEditableLabel *label,
 							       const PangoFontDescription *desc);
 

@@ -34,7 +34,6 @@ void eel_accessibility_set_up_label_widget_relation (GtkWidget *label, GtkWidget
 typedef void     (*EelAccessibilityClassInitFn)    (AtkObjectClass *klass);
 
 AtkObject    *eel_accessibility_get_atk_object        (gpointer              object);
-AtkObject    *eel_accessibility_for_object            (gpointer              object);
 gpointer      eel_accessibility_get_gobject           (AtkObject            *object);
 AtkObject    *eel_accessibility_set_atk_object_return (gpointer              object,
 						       AtkObject            *atk_object);

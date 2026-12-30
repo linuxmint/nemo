@@ -75,34 +75,6 @@ eel_irect_is_empty (const EelIRect *src)
 		src->y1 <= src->y0);
 }
 
-/**
- * eel_irect_get_width:
- * 
- * @rectangle: An EelIRect.
- *
- * Returns: The width of the rectangle.
- * 
- */
-int
-eel_irect_get_width (EelIRect rectangle)
-{
-	return rectangle.x1 - rectangle.x0;
-}
-
-/**
- * eel_irect_get_height:
- * 
- * @rectangle: An EelIRect.
- *
- * Returns: The height of the rectangle.
- * 
- */
-int
-eel_irect_get_height (EelIRect rectangle)
-{
-	return rectangle.y1 - rectangle.y0;
-}
-
 
 static void
 eel_drect_copy (EelDRect *dest,
@@ -137,28 +109,6 @@ eel_drect_union (EelDRect *dest,
 	}
 }
 
-
-/**
- * eel_irect_contains_point:
- * 
- * @rectangle: An EelIRect.
- * @x: X coordinate to test.
- * @y: Y coordinate to test.
- *
- * Returns: A boolean value indicating whether the rectangle 
- *          contains the x,y coordinate.
- * 
- */
-gboolean
-eel_irect_contains_point (EelIRect rectangle,
-			  int x,
-			  int y)
-{
-	return x >= rectangle.x0
-		&& x <= rectangle.x1
-		&& y >= rectangle.y0
-		&& y <= rectangle.y1;
-}
 
 gboolean
 eel_irect_hits_irect (EelIRect rectangle_a,

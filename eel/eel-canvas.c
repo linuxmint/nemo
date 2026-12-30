@@ -39,10 +39,6 @@
  *
  * - Allow to specify whether EelCanvasImage sizes are in units or pixels (scale or don't scale).
  *
- * - Implement a flag for eel_canvas_item_reparent() that tells the function to keep the item
- *   visually in the same place, that is, to keep it in the same place with respect to the canvas
- *   origin.
- *
  * - GC put functions for items.
  *
  * - Widget item (finish it).
@@ -916,33 +912,6 @@ eel_canvas_item_ungrab (EelCanvasItem *item, guint32 etime)
 	gdk_device_ungrab (device, etime);
 }
 
-/**
- * eel_canvas_item_w2i:
- * @item: A canvas item.
- * @x: X coordinate to convert (input/output value).
- * @y: Y coordinate to convert (input/output value).
- *
- * Converts a coordinate pair from world coordinates to item-relative
- * coordinates.
- **/
-void
-eel_canvas_item_w2i (EelCanvasItem *item, double *x, double *y)
-{
-	g_return_if_fail (EEL_IS_CANVAS_ITEM (item));
-	g_return_if_fail (x != NULL);
-	g_return_if_fail (y != NULL);
-
-	item = item->parent;
-	while (item) {
-		if (EEL_IS_CANVAS_GROUP (item)) {
-			*x -= EEL_CANVAS_GROUP (item)->xpos;
-			*y -= EEL_CANVAS_GROUP (item)->ypos;
-		}
-
-		item = item->parent;
-	}
-}
-
 
 /**
  * eel_canvas_item_i2w:
@@ -980,47 +949,6 @@ is_descendant (EelCanvasItem *item, EelCanvasItem *parent)
 			return TRUE;
 
 	return FALSE;
-}
-
-/**
- * eel_canvas_item_reparent:
- * @item: A canvas item.
- * @new_group: A canvas group.
- *
- * Changes the parent of the specified item to be the new group.  The item keeps
- * its group-relative coordinates as for its old parent, so the item may change
- * its absolute position within the canvas.
- **/
-void
-eel_canvas_item_reparent (EelCanvasItem *item, EelCanvasGroup *new_group)
-{
-	g_return_if_fail (EEL_IS_CANVAS_ITEM (item));
-	g_return_if_fail (EEL_IS_CANVAS_GROUP (new_group));
-
-	/* Both items need to be in the same canvas */
-	g_return_if_fail (item->canvas == EEL_CANVAS_ITEM (new_group)->canvas);
-
-	/* The group cannot be an inferior of the item or be the item itself --
-	 * this also takes care of the case where the item is the root item of
-	 * the canvas.  */
-	g_return_if_fail (!is_descendant (EEL_CANVAS_ITEM (new_group), item));
-
-	/* Everything is ok, now actually reparent the item */
-
-	g_object_ref (G_OBJECT (item)); /* protect it from the unref in group_remove */
-
-	eel_canvas_item_request_redraw (item);
-
-	group_remove (EEL_CANVAS_GROUP (item->parent), item);
-	item->parent = EEL_CANVAS_ITEM (new_group);
-	/* item->canvas is unchanged.  */
-	group_add (new_group, item);
-
-	/* Redraw and repick */
-
-	redraw_and_repick_if_mapped (item);
-
-	g_object_unref (G_OBJECT (item));
 }
 
 /**
@@ -2509,23 +2437,6 @@ eel_canvas_destroy (GtkWidget *object)
 		(* GTK_WIDGET_CLASS (canvas_parent_class)->destroy) (object);
 }
 
-/**
- * eel_canvas_new:
- * @void:
- *
- * Creates a new empty canvas.  If you wish to use the
- * &EelCanvasImage item inside this canvas, then you must push the gdk_imlib
- * visual and colormap before calling this function, and they can be popped
- * afterwards.
- *
- * Return value: A newly-created canvas.
- **/
-GtkWidget *
-eel_canvas_new (void)
-{
-	return GTK_WIDGET (g_object_new (eel_canvas_get_type (), NULL));
-}
-
 /* Map handler for the canvas */
 static void
 eel_canvas_map (GtkWidget *widget)
@@ -3499,19 +3410,6 @@ eel_canvas_get_scroll_region (EelCanvas *canvas, double *x1, double *y1, double 
 		*y2 = canvas->scroll_y2;
 }
 
-void
-eel_canvas_set_center_scroll_region (EelCanvas *canvas,
-				     gboolean center_scroll_region)
-{
-	g_return_if_fail (EEL_IS_CANVAS (canvas));
-
-	canvas->center_scroll_region = center_scroll_region != 0;
-
-	scroll_to (canvas,
-		   gtk_adjustment_get_value (gtk_scrollable_get_hadjustment (GTK_SCROLLABLE (&canvas->layout))),
-		   gtk_adjustment_get_value (gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (&canvas->layout))));
-}
-
 
 /**
  * eel_canvas_set_pixels_per_unit:
@@ -3603,25 +3501,6 @@ eel_canvas_set_pixels_per_unit (EelCanvas *canvas, double n)
 }
 
 /**
- * eel_canvas_scroll_to:
- * @canvas: A canvas.
- * @cx: Horizontal scrolling offset in canvas pixel units.
- * @cy: Vertical scrolling offset in canvas pixel units.
- *
- * Makes a canvas scroll to the specified offsets, given in canvas pixel units.
- * The canvas will adjust the view so that it is not outside the scrolling
- * region.  This function is typically not used, as it is better to hook
- * scrollbars to the canvas layout's scrolling adjustments.
- **/
-void
-eel_canvas_scroll_to (EelCanvas *canvas, int cx, int cy)
-{
-	g_return_if_fail (EEL_IS_CANVAS (canvas));
-
-	scroll_to (canvas, cx, cy);
-}
-
-/**
  * eel_canvas_get_scroll_offsets:
  * @canvas: A canvas.
  * @cx: Horizontal scrolling offset (return value).
@@ -3640,56 +3519,6 @@ eel_canvas_get_scroll_offsets (EelCanvas *canvas, int *cx, int *cy)
 
 	if (cy)
 		*cy = gtk_adjustment_get_value (gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (canvas)));
-}
-
-/**
- * eel_canvas_update_now:
- * @canvas: A canvas.
- *
- * Forces an immediate update and redraw of a canvas.  If the canvas does not
- * have any pending update or redraw requests, then no action is taken.  This is
- * typically only used by applications that need explicit control of when the
- * display is updated, like games.  It is not needed by normal applications.
- */
-void
-eel_canvas_update_now (EelCanvas *canvas)
-{
-	g_return_if_fail (EEL_IS_CANVAS (canvas));
-
-	if (!(canvas->need_update || canvas->need_redraw))
-		return;
-	remove_idle (canvas);
-	do_update (canvas);
-}
-
-/**
- * eel_canvas_get_item_at:
- * @canvas: A canvas.
- * @x: X position in world coordinates.
- * @y: Y position in world coordinates.
- *
- * Looks for the item that is under the specified position, which must be
- * specified in world coordinates.
- *
- * Return value: The sought item, or NULL if no item is at the specified
- * coordinates.
- **/
-EelCanvasItem *
-eel_canvas_get_item_at (EelCanvas *canvas, double x, double y)
-{
-	EelCanvasItem *item;
-	double dist;
-	int cx, cy;
-
-	g_return_val_if_fail (EEL_IS_CANVAS (canvas), NULL);
-
-	eel_canvas_w2c (canvas, x, y, &cx, &cy);
-
-	dist = eel_canvas_item_invoke_point (canvas->root, x, y, cx, cy, &item);
-	if ((int) (dist * canvas->pixels_per_unit + 0.5) <= canvas->close_enough)
-		return item;
-	else
-		return NULL;
 }
 
 /* Queues an update of the canvas */

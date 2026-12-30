@@ -72,9 +72,6 @@ typedef struct {
   void (*skip) (va_list *va);
 } EelPrintfHandler;
 
-char *eel_strdup_printf_with_custom (EelPrintfHandler *handlers,
-				     const char *format,
-				     ...);
 char *eel_strdup_vprintf_with_custom (EelPrintfHandler *custom,
 				      const char *format,
 				      va_list va);
