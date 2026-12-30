@@ -143,9 +143,6 @@
 #define NEMO_ACTION_OPEN_AS_ROOT "OpenAsRoot"
 #define NEMO_ACTION_TOGGLE_LOCATION "Toggle Location Button"
 
-#define NEMO_ACTION_STATUSBAR_PLACES "Statusbar Places"
-#define NEMO_ACTION_STATUSBAR_TREEVIEW "Statusbar Treeview"
-#define NEMO_ACTION_STATUSBAR_SIDEBAR_TOGGLE "Statusbar Sidebar Toggle"
 
 #define NEMO_ACTION_OPEN_IN_TERMINAL "OpenInTerminal"
 #define NEMO_ACTION_FOLLOW_SYMLINK "FollowSymbolicLink"
