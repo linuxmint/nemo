@@ -5147,8 +5147,10 @@ setup_bookmark_action(      char *action_name,
 {
 
     GtkAction *action;
+    g_autofree gchar *escaped_name = eel_str_double_underscores (bookmark_name);
+
     action = gtk_action_new (action_name,
-             bookmark_name,
+             escaped_name,
              NULL,
              NULL);
     gtk_action_set_icon_name (action, icon_name);
