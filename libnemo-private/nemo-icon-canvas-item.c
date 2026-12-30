@@ -741,12 +741,6 @@ in_single_click_mode (void)
 }
 
 
-/* Keep these for a bit while we work on performance of draw_or_measure_label_text. */
-/*
-  #define PERFORMANCE_TEST_DRAW_DISABLE
-  #define PERFORMANCE_TEST_MEASURE_DISABLE
-*/
-
 /* This gets the size of the layout from the position of the layout.
  * This means that if the layout is right aligned we get the full width
  * of the layout, not just the width of the text snippet on the right side
@@ -908,14 +902,6 @@ measure_label_text (NemoIconCanvasItem *item)
 		return;
 	}
 
-#ifdef PERFORMANCE_TEST_MEASURE_DISABLE
-	/* fake out the width */
-	details->text_width = 80;
-	details->text_height = 20;
-	details->text_height_for_layout = 20;
-	details->text_height_for_entire_text = 20;
-	return;
-#endif
 
 	editable_width = 0;
 	editable_height = 0;
@@ -1023,10 +1009,6 @@ draw_label_text (NemoIconCanvasItem *item,
 	int max_text_width;
 	gdouble frame_w, frame_h, frame_x, frame_y;
 	gboolean draw_frame = TRUE;
-
-#ifdef PERFORMANCE_TEST_DRAW_DISABLE
-	return;
-#endif
 
 	details = item->details;
 
