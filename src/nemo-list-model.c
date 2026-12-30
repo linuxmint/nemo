@@ -34,7 +34,6 @@
 #include <gtk/gtk.h>
 #include <cairo-gobject.h>
 
-#include <libegg/eggtreemultidnd.h>
 #include <eel/eel-graphic-effects.h>
 #include <libnemo-private/nemo-dnd.h>
 #include <libnemo-private/nemo-file-utilities.h>
@@ -61,7 +60,6 @@ static int nemo_list_model_file_entry_compare_func (gconstpointer a,
 							gpointer      user_data);
 static void nemo_list_model_tree_model_init (GtkTreeModelIface *iface);
 static void nemo_list_model_sortable_init (GtkTreeSortableIface *iface);
-static void nemo_list_model_multi_drag_source_init (EggTreeMultiDragSourceIface *iface);
 
 struct NemoListModelDetails {
 	GSequence *files;
@@ -115,9 +113,7 @@ G_DEFINE_TYPE_WITH_CODE (NemoListModel, nemo_list_model, G_TYPE_OBJECT,
 			 G_IMPLEMENT_INTERFACE (GTK_TYPE_TREE_MODEL,
 						nemo_list_model_tree_model_init)
 			 G_IMPLEMENT_INTERFACE (GTK_TYPE_TREE_SORTABLE,
-						nemo_list_model_sortable_init)
-			 G_IMPLEMENT_INTERFACE (EGG_TYPE_TREE_MULTI_DRAG_SOURCE,
-						nemo_list_model_multi_drag_source_init));
+						nemo_list_model_sortable_init));
 
 static const GtkTargetEntry drag_types [] = {
 	{ (char *)NEMO_ICON_DND_GNOME_ICON_LIST_TYPE, 0, NEMO_ICON_DND_GNOME_ICON_LIST },
@@ -905,12 +901,6 @@ nemo_list_model_has_default_sort_func (GtkTreeSortable *sortable)
 	return FALSE;
 }
 
-static gboolean
-nemo_list_model_multi_row_draggable (EggTreeMultiDragSource *drag_source, GList *path_list)
-{
-	return TRUE;
-}
-
 static void
 each_path_get_data_binder (NemoDragEachSelectedItemDataGet data_get,
 			   gpointer context,
@@ -964,16 +954,13 @@ each_path_get_data_binder (NemoDragEachSelectedItemDataGet data_get,
 	}
 }
 
-static gboolean
-nemo_list_model_multi_drag_data_get (EggTreeMultiDragSource *drag_source,
-					 GList *path_list,
-					 GtkSelectionData *selection_data)
+gboolean
+nemo_list_model_drag_data_get (NemoListModel *model,
+                               GList *path_list,
+                               GtkSelectionData *selection_data)
 {
-	NemoListModel *model;
 	DragDataGetInfo context;
 	guint target_info;
-
-	model = NEMO_LIST_MODEL (drag_source);
 
 	context.model = model;
 	context.path_list = path_list;
@@ -996,12 +983,6 @@ nemo_list_model_multi_drag_data_get (EggTreeMultiDragSource *drag_source,
 	} else {
 		return FALSE;
 	}
-}
-
-static gboolean
-nemo_list_model_multi_drag_data_delete (EggTreeMultiDragSource *drag_source, GList *path_list)
-{
-	return TRUE;
 }
 
 static void
@@ -1839,14 +1820,6 @@ nemo_list_model_sortable_init (GtkTreeSortableIface *iface)
 	iface->get_sort_column_id = nemo_list_model_get_sort_column_id;
 	iface->set_sort_column_id = nemo_list_model_set_sort_column_id;
 	iface->has_default_sort_func = nemo_list_model_has_default_sort_func;
-}
-
-static void
-nemo_list_model_multi_drag_source_init (EggTreeMultiDragSourceIface *iface)
-{
-	iface->row_draggable = nemo_list_model_multi_row_draggable;
-	iface->drag_data_get = nemo_list_model_multi_drag_data_get;
-	iface->drag_data_delete = nemo_list_model_multi_drag_data_delete;
 }
 
 void

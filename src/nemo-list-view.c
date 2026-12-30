@@ -45,7 +45,6 @@
 #include <gdk/gdk.h>
 #include <gdk/gdkkeysyms.h>
 #include <gtk/gtk.h>
-#include <libegg/eggtreemultidnd.h>
 #include <glib/gi18n.h>
 #include <glib-object.h>
 #include <libnemo-extension/nemo-column-provider.h>
@@ -504,11 +503,9 @@ drag_data_get_callback (GtkWidget *widget,
 		return;
 	}
 
-	if (EGG_IS_TREE_MULTI_DRAG_SOURCE (model)) {
-		egg_tree_multi_drag_source_drag_data_get (EGG_TREE_MULTI_DRAG_SOURCE (model),
-							  ref_list,
-							  selection_data);
-	}
+        if (NEMO_IS_LIST_MODEL (model)) {
+                nemo_list_model_drag_data_get (NEMO_LIST_MODEL (model), ref_list, selection_data);
+        }
 }
 
 static void

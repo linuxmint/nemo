@@ -190,7 +190,6 @@ nemo_definitions =  [
   '-DG_LOG_DOMAIN="Nemo"'
 ]
 
-subdir('cut-n-paste-code/libegg')
 subdir('data')
 subdir('eel')
 subdir('files')
