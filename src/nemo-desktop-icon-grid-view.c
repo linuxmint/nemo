@@ -1023,8 +1023,6 @@ static const GtkRadioActionEntry desktop_sort_radio_entries[] = {
 };
 
 static const GtkActionEntry desktop_grid_entries[] = {
-    /* name, stock id, label */  { "Desktop Submenu", NULL, N_("_Sort") },
-    /* name, stock id, label */  { "Desktop Zoom", NULL, N_("_Icon Size") },
     /* name, stock id */
     { "Empty Trash Conditional", NULL,
       /* label, accelerator */
