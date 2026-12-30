@@ -3779,7 +3779,6 @@ typedef struct SmallFileCopy {
     CopyDir *dir;
     gboolean same_fs;
     gboolean readonly_source_fs;
-    gboolean fs_type_known;
     gboolean replace_existing;
     goffset size;
     GHashTable *debuting_files;
@@ -3930,7 +3929,10 @@ fsync_retrying (int fd)
 /* If an SMB server refuses to replace a file, because it's still open somewhere,
  * the kernel's client deletes it and tries again. That fails as well until the file
  * is closed, but then the old file is gone. So don't give up on the new one right
- * away. The client itself keeps files open for a second or more. */
+ * away. The client itself keeps files open for a second or more.
+ *
+ * If the old file can still be opened, it wasn't deleted, and there is no reason
+ * to wait. */
 static int
 replace_file (const char *temp_path,
               const char *path)
@@ -3943,11 +3945,49 @@ replace_file (const char *temp_path,
          res < 0 && delay < 2 * G_USEC_PER_SEC &&
          (errno == EACCES || errno == EEXIST || errno == EBUSY || errno == ENOENT);
          delay *= 2) {
+        int errsv = errno;
+        int fd = open (path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+
+        if (fd >= 0) {
+            close (fd);
+            errno = errsv;
+            break;
+        }
+
         g_usleep (delay);
         res = rename (temp_path, path);
     }
 
     return res;
+}
+
+/* Removes the file if it's still the one that was created. Tries for a while, so
+ * that a short interruption of the connection doesn't leave it behind. */
+static gboolean
+remove_incomplete_file (const char        *path,
+                        const struct stat *created)
+{
+    struct stat current;
+    gulong delay;
+
+    for (delay = G_USEC_PER_SEC / 10; ; delay *= 2) {
+        if (lstat (path, &current) == 0) {
+            if (current.st_dev != created->st_dev ||
+                current.st_ino != created->st_ino) {
+                return FALSE;
+            }
+            if (unlink (path) == 0) {
+                return TRUE;
+            }
+        } else if (errno == ENOENT) {
+            return TRUE;
+        }
+
+        if (delay > G_USEC_PER_SEC) {
+            return FALSE;
+        }
+        g_usleep (delay);
+    }
 }
 
 /* Does what g_file_copy() does for a small regular file, with these differences:
@@ -3982,7 +4022,7 @@ copy_small_file_contents (GFile           *src,
     gboolean overwrite = (flags & G_FILE_COPY_OVERWRITE) != 0;
     int src_fd, dest_fd;
     struct stat src_stat, dest_stat, written_stat;
-    gboolean can_remove, too_large;
+    gboolean can_remove, too_large, removed = FALSE;
     struct timespec times[2];
     mode_t mode;
 
@@ -4125,15 +4165,11 @@ copy_small_file_contents (GFile           *src,
                                              NULL, NULL);
             utimensat (AT_FDCWD, dest_path, times, AT_SYMLINK_NOFOLLOW);
         }
-    } else if (can_remove &&
-               lstat (written_path, &dest_stat) == 0 &&
-               dest_stat.st_dev == written_stat.st_dev &&
-               dest_stat.st_ino == written_stat.st_ino) {
-        /* Still the incomplete file that was created here */
-        unlink (written_path);
+    } else if (can_remove) {
+        removed = remove_incomplete_file (written_path, &written_stat);
     }
 
-    if (too_large) {
+    if (too_large && removed) {
         g_clear_error (error);
         return FALSE;
     }
@@ -4181,9 +4217,14 @@ small_file_copy_thread_func (gpointer data,
 
             attempt_small_file_copy (copy);
 
-            if (copy->error != NULL && IS_IO_ERROR (copy->error, EXISTS)) {
-                /* Not a conflict, but the incomplete file, which couldn't be
-                 * removed either */
+            /* If the first attempt created a file, but couldn't remove it, that
+             * would now look like a conflict, here or in copy_move_file(). Report
+             * what really happened. If a replacement can't be attempted again,
+             * leave it to copy_move_file(): the old file may be gone. */
+            if (!copy->overwrite &&
+                (!copy->attempted ||
+                 (copy->error != NULL && IS_IO_ERROR (copy->error, EXISTS)))) {
+                copy->attempted = TRUE;
                 g_clear_error (&copy->error);
                 copy->error = g_steal_pointer (&first_error);
             }
@@ -4445,7 +4486,8 @@ copy_small_file (CopyMoveJob *job,
      * so this one runs into it like it would when copying one by one. */
     dest = get_target_file (src, dir->dest, dir->fs_type, same_fs);
     dest_key = get_small_file_dest_key (dest);
-    while (g_hash_table_contains (copier->dest_keys, dest_key)) {
+    while (g_hash_table_contains (copier->dest_keys, dest_key) &&
+           (copier->num_unfinished > 0 || !g_queue_is_empty (&copier->outcomes))) {
         handle_small_file_outcome (job);
     }
 
@@ -4479,7 +4521,6 @@ copy_small_file (CopyMoveJob *job,
     dir->ref_count++;
     copy->same_fs = same_fs;
     copy->readonly_source_fs = readonly_source_fs;
-    copy->fs_type_known = dir->fs_type != NULL;
     copy->replace_existing = should_replace_existing (job);
     copy->debuting_files = debuting_files;
     copy->position = position;
@@ -5231,7 +5272,7 @@ copy_move_file (CopyMoveJob *copy_job,
 	/* another file in the same directory might have handled the invalid
 	 * filename condition for us
 	 */
-	handled_invalid_filename = attempt != NULL ? attempt->fs_type_known : *dest_fs_type != NULL;
+	handled_invalid_filename = *dest_fs_type != NULL;
 
 	if (attempt != NULL) {
 		dest = g_object_ref (attempt->dest);
@@ -5509,7 +5550,8 @@ copy_move_file (CopyMoveJob *copy_job,
 
 		/* Be done with everything that was copied to that directory */
 		drain_small_file_copier (copy_job);
-		if (job_aborted (job)) {
+		if (job_aborted (job) || !is_dir (dest_dir)) {
+			/* That could have replaced dest_dir itself */
 			goto out;
 		}
 
