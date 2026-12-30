@@ -451,7 +451,6 @@ nemo_desktop_icon_view_constructed (GObject *object)
     }
 
     icon_container = get_icon_container (desktop_icon_view);
-    nemo_icon_container_set_use_drop_shadows (icon_container, TRUE);
     nemo_icon_view_container_set_sort_desktop (NEMO_ICON_VIEW_CONTAINER (icon_container), TRUE);
 
     /* Do a reload on the desktop if we don't have FAM, a smarter

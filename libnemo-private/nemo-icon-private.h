@@ -276,9 +276,6 @@ struct NemoIconContainerDetails {
 	int top_margin;
 	int bottom_margin;
 
-	/* Whether we should use drop shadows for the icon labels or not */
-	gboolean use_drop_shadows;
-	gboolean drop_shadows_requested;
 	/* interactive search */
 	gboolean imcontext_changed;
 	/* a11y items used by canvas items */

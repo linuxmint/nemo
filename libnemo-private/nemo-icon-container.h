@@ -353,8 +353,6 @@ void              nemo_icon_container_set_margins                   (NemoIconCon
 									 int                     right_margin,
 									 int                     top_margin,
 									 int                     bottom_margin);
-void              nemo_icon_container_set_use_drop_shadows          (NemoIconContainer  *container,
-									 gboolean                use_drop_shadows);
 char*             nemo_icon_container_get_icon_description          (NemoIconContainer  *container,
                                                                          NemoIconData       *data);
 gboolean          nemo_icon_container_get_allow_moves               (NemoIconContainer  *container);
