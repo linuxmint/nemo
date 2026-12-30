@@ -218,6 +218,26 @@ wait_for_sync (NemoWritebackPacer  *pacer,
     return FALSE;
 }
 
+gboolean
+nemo_is_on_network_filesystem (GFile *directory)
+{
+    char *path, *real_path;
+    gboolean network;
+
+    if (!g_file_is_native (directory)) {
+        return FALSE;
+    }
+
+    path = g_file_get_path (directory);
+    real_path = realpath (path, NULL);
+    g_free (path);
+
+    network = real_path != NULL && is_on_network_filesystem (real_path);
+    free (real_path);
+
+    return network;
+}
+
 NemoWritebackPacer *
 nemo_writeback_pacer_new (GFile        *directory,
                           GCancellable *cancellable)
