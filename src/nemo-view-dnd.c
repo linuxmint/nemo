@@ -448,6 +448,7 @@ nemo_view_drop_proxy_received_uris (NemoView *view,
 			(GTK_WIDGET (view),
 			 GDK_ACTION_MOVE | GDK_ACTION_COPY | GDK_ACTION_LINK);
 		if (action == 0) {
+                        g_free (container_uri);
 			return;
 		}
 	}
