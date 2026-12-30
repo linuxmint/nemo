@@ -4134,7 +4134,8 @@ small_file_copy_thread_func (gpointer data,
                                                     &copy->success, &copy->num_bytes,
                                                     &copy->error);
 
-        if (copy->replace_existing && IS_IO_ERROR (copy->error, EXISTS)) {
+        if (copy->replace_existing && copy->error != NULL &&
+            IS_IO_ERROR (copy->error, EXISTS)) {
             g_clear_error (&copy->error);
             copy->overwrite = TRUE;
             copy->attempted = copy_small_file_contents (copy->src, copy->dest,
