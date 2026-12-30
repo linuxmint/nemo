@@ -252,7 +252,7 @@ slot_proxy_handle_drop (GtkWidget                *widget,
                                               drag_info->data.uri_list,
                                               target_uri,
                                               gdk_drag_context_get_selected_action (context));
-    } if (drag_info->info == NEMO_ICON_DND_NETSCAPE_URL) {
+    } else if (drag_info->info == NEMO_ICON_DND_NETSCAPE_URL) {
       nemo_view_handle_netscape_url_drop (target_view,
                                               drag_info->data.netscape_url,
                                               target_uri,
