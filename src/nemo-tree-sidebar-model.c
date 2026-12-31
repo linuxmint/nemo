@@ -285,13 +285,18 @@ get_menu_icon_for_file (TreeNode *node,
     if (l != NULL) {
         NemoEmblem *emblem;
         GIcon *emblemed_icon;
+        NemoIconInfo *icon_info;
 
         emblem = nemo_emblem_new (l->data, NEMO_EMBLEM_SIZE_MEDIUM, NEMO_EMBLEM_POSITION_LOWER_RIGHT);
         emblemed_icon = nemo_emblemed_icon_new (gicon, emblem);
+        icon_info = nemo_icon_info_lookup (emblemed_icon, size, node->icon_scale);
 
         g_object_unref (gicon);
         g_object_unref (emblem);
-        gicon = emblemed_icon;
+        g_object_unref (emblemed_icon);
+
+        gicon = G_ICON (nemo_icon_info_get_pixbuf (icon_info));
+        nemo_icon_info_unref (icon_info);
     }
 
     g_list_free_full (emblem_icons, g_object_unref);
