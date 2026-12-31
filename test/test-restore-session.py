@@ -426,6 +426,19 @@ class SessionTest(unittest.TestCase):
         run(NEMO, self.b)
         self.expect([single(self.a), single(self.b)])
         self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
+
+        # A link is replaced without touching its target.
+        target = self.home / 'link-target'
+        target.write_text('unchanged')
+        target.chmod(0o644)
+        self.file.unlink()
+        self.file.symlink_to(target)
+        run(NEMO, self.c)
+        self.wait(lambda: not self.file.is_symlink() and self.file.exists(), 'replaced link')
+        self.expect([single(self.a), single(self.b), single(self.c)])
+        self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(target.read_text(), 'unchanged')
+        self.assertEqual(target.stat().st_mode & 0o777, 0o644)
         self.quit()
 
     def test_failed_write(self):

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <config.h>
+#include <errno.h>
 #include <string.h>
 #include <unistd.h>
 #include <glib/gstdio.h>
@@ -34,6 +35,29 @@ private_session_file (const char *path)
 
 	return g_lstat (path, &st) == 0 && S_ISREG (st.st_mode) &&
 	       st.st_uid == geteuid () && (st.st_mode & 0777) == 0600;
+}
+
+/* GLib 2.86+ gives the new file the old one's mode, so fix that before writing. */
+static gboolean
+prepare_session_file (const char *path, GError **error)
+{
+	GStatBuf st;
+	int result;
+
+	if (g_lstat (path, &st) != 0) {
+		return TRUE;
+	}
+	if (S_ISREG (st.st_mode) && st.st_uid == geteuid ()) {
+		result = g_chmod (path, 0600);
+	} else {
+		result = g_unlink (path);
+	}
+	if (result != 0) {
+		int saved_errno = errno;
+		g_set_error_literal (error, G_FILE_ERROR, g_file_error_from_errno (saved_errno),
+		                     g_strerror (saved_errno));
+	}
+	return result == 0;
 }
 
 static gboolean
@@ -85,7 +109,8 @@ save_session (gpointer data)
 	}
 
 #if GLIB_CHECK_VERSION (2, 66, 0)
-	saved = g_file_set_contents_full (path, text, -1,
+	saved = prepare_session_file (path, &error) &&
+	        g_file_set_contents_full (path, text, -1,
 	                                  G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_DURABLE,
 	                                  0600, &error);
 #else
