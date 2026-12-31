@@ -279,7 +279,7 @@ nemo_progress_info_cancel (NemoProgressInfo *info)
 	g_cancellable_cancel (info->cancellable);
 
     info->paused = FALSE;
-    g_cond_signal (&info->cond);
+    g_cond_broadcast (&info->cond);
 
 	g_mutex_unlock (&info->info_lock);
 }
@@ -463,17 +463,48 @@ nemo_progress_info_queue (NemoProgressInfo *info)
     g_mutex_unlock (&info->info_lock);
 }
 
+static void
+wait_if_paused_locked (NemoProgressInfo *info)
+{
+    while (info->paused) {
+        g_cond_wait (&info->cond, &info->info_lock);
+    }
+}
+
+/* Copy workers share the job's controls but don't report progress themselves. */
+void
+nemo_progress_info_wait_if_paused (NemoProgressInfo *info)
+{
+    g_mutex_lock (&info->info_lock);
+    wait_if_paused_locked (info);
+    g_mutex_unlock (&info->info_lock);
+}
+
+static void
+pause_locked (NemoProgressInfo *info)
+{
+    if (!info->paused && !g_cancellable_is_cancelled (info->cancellable)) {
+        info->paused = TRUE;
+        g_timer_stop (info->time);
+    }
+}
+
 void
 nemo_progress_info_pause (NemoProgressInfo *info)
 {
-	g_mutex_lock (&info->info_lock);
+    g_mutex_lock (&info->info_lock);
+    pause_locked (info);
+    g_mutex_unlock (&info->info_lock);
+}
 
-	if (!info->paused) {
-		info->paused = TRUE;
-        g_timer_stop (info->time);
-	}
-
-	g_mutex_unlock (&info->info_lock);
+/* Don't let dismissing a dialog resume a user-paused job. */
+void
+nemo_progress_info_pause_for_dialog (NemoProgressInfo *info)
+{
+    g_mutex_lock (&info->info_lock);
+    wait_if_paused_locked (info);
+    pause_locked (info);
+    g_mutex_unlock (&info->info_lock);
 }
 
 void
@@ -488,7 +519,7 @@ nemo_progress_info_resume (NemoProgressInfo *info)
         }
 	}
 
-    g_cond_signal (&info->cond);
+    g_cond_broadcast (&info->cond);
 
 	g_mutex_unlock (&info->info_lock);
 }
@@ -628,9 +659,7 @@ nemo_progress_info_pulse_progress (NemoProgressInfo *info)
 	queue_idle (info, FALSE);
 	
 
-    while (info->paused) {
-        g_cond_wait (&info->cond, &info->info_lock);
-    }
+    wait_if_paused_locked (info);
 
 	g_mutex_unlock (&info->info_lock);
 }
@@ -667,9 +696,7 @@ nemo_progress_info_set_progress (NemoProgressInfo *info,
 		queue_idle (info, FALSE);
 	}
 
-    while (info->paused) {
-        g_cond_wait (&info->cond, &info->info_lock);
-    }
+    wait_if_paused_locked (info);
 
 	g_mutex_unlock (&info->info_lock);
 

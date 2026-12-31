@@ -46,4 +46,8 @@ gboolean            nemo_writeback_pacer_add    (NemoWritebackPacer  *pacer,
 gboolean            nemo_writeback_pacer_finish (NemoWritebackPacer  *pacer,
                                                  GError             **error);
 
+/* Whether the directory is on a network filesystem, or a FUSE mount not backed
+ * by a block device. */
+gboolean            nemo_is_on_network_filesystem (GFile             *directory);
+
 #endif /* __NEMO_WRITEBACK_PACER_H__ */
