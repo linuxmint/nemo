@@ -327,9 +327,14 @@ nemo_icon_info_lookup_emblemed (NemoEmblemedIcon *emblemed_icon,
     gint max_emblem_px = 0;
 
     base_icon = nemo_emblemed_icon_get_icon (emblemed_icon);
-    base_info = nemo_icon_info_lookup (base_icon, size, scale);
-    base_pixbuf = nemo_icon_info_get_pixbuf (base_info);
-    nemo_icon_info_unref (base_info);
+
+    if (GDK_IS_PIXBUF (base_icon)) {
+        base_pixbuf = g_object_ref (GDK_PIXBUF (base_icon));
+    } else {
+        base_info = nemo_icon_info_lookup (base_icon, size, scale);
+        base_pixbuf = nemo_icon_info_get_pixbuf (base_info);
+        nemo_icon_info_unref (base_info);
+    }
 
     base_w = gdk_pixbuf_get_width (base_pixbuf);
     base_h = gdk_pixbuf_get_height (base_pixbuf);
