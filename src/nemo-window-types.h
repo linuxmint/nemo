@@ -45,7 +45,8 @@ typedef enum {
         NEMO_WINDOW_OPEN_FLAG_NEW_WINDOW = 1<<1,
         NEMO_WINDOW_OPEN_FLAG_NEW_TAB = 1<<2,
         NEMO_WINDOW_OPEN_FLAG_SEARCH = 1<<3,
-        NEMO_WINDOW_OPEN_FLAG_MOUNT = 1<<4
+        NEMO_WINDOW_OPEN_FLAG_MOUNT = 1<<4,
+        NEMO_WINDOW_OPEN_FLAG_RESTORE = 1<<5
 } NemoWindowOpenFlags;
 
 #endif /* __NEMO_WINDOW_TYPES_H__ */

@@ -36,6 +36,7 @@
 #include "nemo-toolbar.h"
 #include "nemo-window-manage-views.h"
 #include "nemo-window-private.h"
+#include "nemo-session.h"
 #include "nemo-window-menus.h"
 #include "nemo-icon-view.h"
 #include "nemo-list-view.h"
@@ -1009,6 +1010,10 @@ nemo_window_pane_constructed (GObject *obj)
 	g_signal_connect (pane->notebook, "page-removed",
 			  G_CALLBACK (notebook_page_removed_cb),
 			  pane);
+
+	g_signal_connect (pane->notebook, "page-added", G_CALLBACK (nemo_session_queue_save), NULL);
+	g_signal_connect (pane->notebook, "page-removed", G_CALLBACK (nemo_session_queue_save), NULL);
+	g_signal_connect (pane->notebook, "page-reordered", G_CALLBACK (nemo_session_queue_save), NULL);
 
 	gtk_notebook_set_show_tabs (GTK_NOTEBOOK (pane->notebook), FALSE);
 	gtk_notebook_set_show_border (GTK_NOTEBOOK (pane->notebook), FALSE);

@@ -61,6 +61,7 @@ nemoCommon_sources = [
   'nemo-query-editor.c',
   'nemo-template-config-widget.c',
   'nemo-self-check-functions.c',
+  'nemo-session.c',
   'nemo-statusbar.c',
   'nemo-thumbnail-problem-bar.c',
   'nemo-toolbar.c',

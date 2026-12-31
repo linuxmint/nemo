@@ -30,6 +30,7 @@
 #include <config.h>
 
 #include "nemo-window-private.h"
+#include "nemo-session.h"
 
 #include "nemo-actions.h"
 #include "nemo-application.h"
@@ -75,6 +76,7 @@
 #include <libnemo-private/nemo-debug.h>
 
 #include <math.h>
+#include <string.h>
 #include <sys/time.h>
 
 #define MAX_TITLE_LENGTH 180
@@ -924,6 +926,7 @@ nemo_window_finalize (GObject *object)
 
     clear_menu_hide_delay (window);
 
+	g_clear_pointer (&window->details->session_record, g_variant_unref);
 	nemo_window_finalize_menus (window);
 
 	g_clear_object (&window->details->nav_state);
@@ -1151,6 +1154,7 @@ nemo_window_set_active_slot (NemoWindow *window, NemoWindowSlot *new_slot)
 	}
 
 	window->details->active_pane->active_slot = new_slot;
+	nemo_session_queue_save ();
 
 	/* make new slot active, if it exists */
 	if (new_slot) {
@@ -2317,8 +2321,31 @@ uri_is_native_session_uri (const char *uri)
 	return is_native;
 }
 
+/* GFile backends do not all strip passwords. Queries and fragments may
+ * also contain tokens. Keep ordinary user@host locations and escaped paths. */
+static gboolean
+session_uri_is_safe (const char *uri)
+{
+	const char *authority = strchr (uri, ':');
+
+	if (strpbrk (uri, "?#")) {
+		return FALSE;
+	}
+	if (authority && g_str_has_prefix (authority, "://")) {
+		const char *at;
+
+		authority += 3;
+		at = g_strrstr_len (authority, strcspn (authority, "/"), "@");
+		if (at) {
+			g_autofree char *user = g_uri_unescape_segment (authority, at, NULL);
+			return user && !strpbrk (user, ":;@");
+		}
+	}
+	return TRUE;
+}
+
 static char **
-collect_pane_saved_tab_uris (NemoWindowPane *pane, gint *active_index_out)
+collect_pane_saved_tab_uris (NemoWindowPane *pane, gint *active_index_out, gboolean full_session)
 {
 	GtkNotebook *notebook;
 	int n_pages, i;
@@ -2354,7 +2381,11 @@ collect_pane_saved_tab_uris (NemoWindowPane *pane, gint *active_index_out)
 		slot = NEMO_WINDOW_SLOT (page);
 		uri = nemo_window_slot_get_location_uri (slot);
 
-		if (uri_is_native_session_uri (uri)) {
+		if (full_session && uri && !session_uri_is_safe (uri)) {
+			g_free (uri);
+			uri = g_filename_to_uri (g_get_home_dir (), NULL, NULL);
+		}
+		if (uri != NULL && (full_session || uri_is_native_session_uri (uri))) {
 			if (i == current_page) {
 				saved_active_index = saved_index;
 			}
@@ -2402,8 +2433,8 @@ nemo_window_save_session_state (NemoWindow *window)
 	left_pane = child1 != NULL ? NEMO_WINDOW_PANE (child1) : NULL;
 	right_pane = child2 != NULL ? NEMO_WINDOW_PANE (child2) : NULL;
 
-	left_uris = collect_pane_saved_tab_uris (left_pane, &left_active);
-	right_uris = collect_pane_saved_tab_uris (right_pane, &right_active);
+	left_uris = collect_pane_saved_tab_uris (left_pane, &left_active, FALSE);
+	right_uris = collect_pane_saved_tab_uris (right_pane, &right_active, FALSE);
 	split_view = (right_pane != NULL);
 
 	g_settings_set_boolean (nemo_window_state, NEMO_WINDOW_STATE_SAVED_SPLIT_VIEW, split_view);
@@ -2451,7 +2482,7 @@ clear_pane_to_single_slot (NemoWindowPane *pane)
 }
 
 static void
-open_uri_list_in_pane (NemoWindowPane *pane, char **uris)
+open_uri_list_in_pane (NemoWindowPane *pane, char **uris, gboolean full_session)
 {
 	int i;
 
@@ -2468,7 +2499,7 @@ open_uri_list_in_pane (NemoWindowPane *pane, char **uris)
 		NemoWindowSlot *slot;
 		GFile *location;
 
-		if (!uri_is_native_session_uri (uris[i])) {
+		if (!full_session && !uri_is_native_session_uri (uris[i])) {
 			continue;
 		}
 
@@ -2489,10 +2520,97 @@ open_uri_list_in_pane (NemoWindowPane *pane, char **uris)
 			continue;
 		}
 
-		location = g_file_new_for_uri (uris[i]);
-		nemo_window_slot_open_location (slot, location, 0);
+		location = full_session && !session_uri_is_safe (uris[i])
+		           ? g_file_new_for_path (g_get_home_dir ()) : g_file_new_for_uri (uris[i]);
+		nemo_window_slot_open_location (slot, location, full_session ? NEMO_WINDOW_OPEN_FLAG_RESTORE : 0);
 		g_object_unref (location);
 	}
+}
+
+GVariant *
+nemo_window_collect_session (NemoWindow *window)
+{
+	GtkPaned *paned = GTK_PANED (window->details->content_paned);
+	GtkWidget *children[] = { gtk_paned_get_child1 (paned), gtk_paned_get_child2 (paned) };
+	GVariantBuilder panes;
+	int active = 0;
+	gboolean split = children[0] && children[1];
+
+	if (!gtk_widget_get_visible (GTK_WIDGET (window)) || (!children[0] && !children[1])) {
+		return NULL;
+	}
+
+	g_variant_builder_init (&panes, G_VARIANT_TYPE ("a(ias)"));
+	for (int i = 0; i < 2; i++) {
+		NemoWindowPane *pane;
+		g_auto (GStrv) uris = NULL;
+		int tab;
+
+		if (children[i] == NULL) {
+			continue;
+		}
+		pane = NEMO_WINDOW_PANE (children[i]);
+		uris = collect_pane_saved_tab_uris (pane, &tab, TRUE);
+		if (!uris[0] || (int) g_strv_length (uris) != gtk_notebook_get_n_pages (GTK_NOTEBOOK (pane->notebook))) {
+			/* A newly opened slot has not committed its first location yet. */
+			g_variant_builder_clear (&panes);
+			return NULL;
+		}
+		if (split && pane == nemo_window_get_active_pane (window)) {
+			active = i;
+		}
+		g_variant_builder_add (&panes, "(i^as)", tab, uris);
+	}
+	return g_variant_new ("(bii@a(ias))",
+	                      gtk_orientable_get_orientation (GTK_ORIENTABLE (paned)) == GTK_ORIENTATION_VERTICAL,
+	                      split ? gtk_paned_get_position (paned) : 0, active,
+	                      g_variant_builder_end (&panes));
+}
+
+static void
+restore_divider (GtkWidget *paned, gpointer position)
+{
+	g_signal_handlers_disconnect_by_func (paned, restore_divider, position);
+	gtk_paned_set_position (GTK_PANED (paned), GPOINTER_TO_INT (position));
+}
+
+/* The caller has validated the entire session and created a fresh window. */
+void
+nemo_window_restore_session (NemoWindow *window, GVariant *state)
+{
+	GtkPaned *paned = GTK_PANED (window->details->content_paned);
+	g_autoptr (GVariant) panes = NULL;
+	NemoWindowPane *ordered[2];
+	gboolean vertical;
+	int position, active;
+
+	g_variant_get (state, "(bii@a(ias))", &vertical, &position, &active, &panes);
+	gtk_orientable_set_orientation (GTK_ORIENTABLE (paned),
+	                                vertical ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
+	if (g_variant_n_children (panes) == 2) {
+		if (!nemo_window_split_view_showing (window)) {
+			create_extra_pane (window);
+		}
+		g_signal_handlers_disconnect_by_func (paned, center_pane_divider, NULL);
+		g_signal_connect_after (paned, "map", G_CALLBACK (restore_divider), GINT_TO_POINTER (position));
+		nemo_window_update_show_hide_ui_elements (window);
+	} else if (nemo_window_split_view_showing (window)) {
+		nemo_window_split_view_off (window);
+	}
+
+	ordered[0] = NEMO_WINDOW_PANE (gtk_paned_get_child1 (paned));
+	ordered[1] = NEMO_WINDOW_PANE (gtk_paned_get_child2 (paned));
+	for (gsize i = 0; i < g_variant_n_children (panes); i++) {
+		g_auto (GStrv) uris = NULL;
+		int tab;
+
+		g_variant_get_child (panes, i, "(i^as)", &tab, &uris);
+		open_uri_list_in_pane (ordered[i], uris, TRUE);
+		gtk_notebook_set_current_page (GTK_NOTEBOOK (ordered[i]->notebook), tab);
+	}
+	nemo_window_set_active_pane (window, ordered[active]);
+	/* Background icon views can realize their canvas during the initial allocation. */
+	gtk_widget_realize (GTK_WIDGET (window));
 }
 
 gboolean
@@ -2557,10 +2675,10 @@ nemo_window_restore_saved_tabs (NemoWindow *window)
 		}
 		g_object_unref (home);
 	} else {
-		open_uri_list_in_pane (left_pane, left_uris);
+		open_uri_list_in_pane (left_pane, left_uris, FALSE);
 	}
 
-	open_uri_list_in_pane (right_pane, right_uris);
+	open_uri_list_in_pane (right_pane, right_uris, FALSE);
 
 	/* Restore active tabs (clamp indices) */
 	if (left_pane != NULL && left_pane->notebook != NULL) {

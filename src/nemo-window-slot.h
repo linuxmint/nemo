@@ -106,6 +106,7 @@ struct NemoWindowSlot {
 	NemoLocationChangeType location_change_type;
 	guint location_change_distance;
 	GFile *pending_location;
+	guint restore_timeout_id;
 	char *pending_scroll_to;
 	GList *pending_selection;
 	NemoFile *determine_view_file;
