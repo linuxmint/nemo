@@ -2106,6 +2106,18 @@ get_visibility (NemoAction *action,
 
                         if (g_file_is_native (f)) {
                             mount = nemo_get_mount_for_location_safe (f);
+
+                            if (mount) {
+                                GFile *root = g_mount_get_root (mount);
+
+                                /* A folder on a mounted drive is not the drive itself. */
+                                if (!g_file_equal (f, root)) {
+                                    g_clear_object (&mount);
+                                }
+
+                                g_object_unref (root);
+                            }
+
                             nemo_file_set_mount (file, mount);
                         }
 
