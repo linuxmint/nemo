@@ -68,6 +68,8 @@ void          nemo_progress_info_queue           (NemoProgressInfo *info);
 void          nemo_progress_info_start           (NemoProgressInfo *info);
 void          nemo_progress_info_finish          (NemoProgressInfo *info);
 void          nemo_progress_info_pause           (NemoProgressInfo *info);
+void          nemo_progress_info_pause_for_dialog (NemoProgressInfo *info);
+void          nemo_progress_info_wait_if_paused  (NemoProgressInfo *info);
 void          nemo_progress_info_resume          (NemoProgressInfo *info);
 void          nemo_progress_info_set_status      (NemoProgressInfo *info,
 						      const char           *status);

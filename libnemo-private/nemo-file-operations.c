@@ -26,6 +26,10 @@
             Pavel Cisler <pavel@eazel.com>
  */
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include <config.h>
 #include <string.h>
 #include <stdio.h>
@@ -106,6 +110,7 @@ typedef struct {
 	gboolean auto_rename_all;
 	gboolean replace_all;
 	gboolean delete_all;
+    struct SmallFileCopier *small_file_copier;
 } CommonJob;
 
 typedef struct {
@@ -123,7 +128,6 @@ typedef struct {
 	gpointer done_callback_data;
     NemoWritebackPacer *writeback_pacer;
     GError *writeback_error;
-    struct SmallFileCopier *small_file_copier;
 } CopyMoveJob;
 
 typedef struct {
@@ -1281,6 +1285,7 @@ typedef struct {
 	gboolean show_all;
 
 	int result;
+    GCancellable *cancellable;
 } RunSimpleDialogData;
 
 static gboolean
@@ -1293,6 +1298,13 @@ do_run_simple_dialog (gpointer _data)
 	int response_id;
 
 	/* Create the dialog. */
+    /* Stop may have arrived while draining workers or awaiting dispatch.
+     * Final recovery notices are shown even after cancellation. */
+    if (g_cancellable_is_cancelled (data->cancellable)) {
+        data->result = 0;
+        return FALSE;
+    }
+
 	dialog = gtk_message_dialog_new (*data->parent_window,
 					 0,
 					 data->message_type,
@@ -1341,6 +1353,24 @@ do_run_simple_dialog (gpointer _data)
 	return FALSE;
 }
 
+static void wait_for_small_files (struct SmallFileCopier *copier);
+
+static GCancellable *
+pause_for_dialog (CommonJob *job)
+{
+    /* A conflict on a directory or large file can arrive while unrelated
+     * workers are still copying. Drain them before pausing, so returning
+     * from a cancelled dialog cannot release pending renames. */
+    if (job->small_file_copier != NULL) {
+        wait_for_small_files (job->small_file_copier);
+        nemo_progress_info_pause_for_dialog (job->progress);
+        return job->cancellable;
+    }
+
+    nemo_progress_info_pause (job->progress);
+    return NULL;
+}
+
 /* NOTE: This frees the primary / secondary strings, in order to
    avoid doing that everywhere. So, make sure they are strduped */
 
@@ -1359,9 +1389,8 @@ run_simple_dialog_va (CommonJob *job,
 	const char *button_title;
 	GPtrArray *ptr_array;
 
-    nemo_progress_info_pause (job->progress);
-
 	data = g_new0 (RunSimpleDialogData, 1);
+    data->cancellable = pause_for_dialog (job);
 	data->parent_window = &job->parent_window;
 	data->ignore_close_box = ignore_close_box;
 	data->message_type = message_type;
@@ -1501,10 +1530,15 @@ inhibit_power_manager (CommonJob *job, const char *message)
 static void
 abort_job (CommonJob *job)
 {
+    /* Stop during a dialog wait should preserve undo for completed copies. */
+    if (job->small_file_copier != NULL && g_cancellable_is_cancelled (job->cancellable)) {
+        return;
+    }
+
 	/* destroy the undo action data too */
 	g_clear_object (&job->undo_info);
 
-	g_cancellable_cancel (job->cancellable);
+	nemo_progress_info_cancel (job->progress);
 }
 
 static gboolean
@@ -3756,8 +3790,7 @@ static gboolean test_dir_is_parent (GFile *child, GFile *root);
 #define SMALL_FILE_COPY_THREADS 32
 #define MAX_SMALL_FILE_COPY_THREADS 64
 #define SMALL_FILE_MAX_SIZE (1024 * 1024)
-/* Files that were started are finished when cancelling. This keeps that short on
- * slow connections, and limits what a crash can interrupt. */
+/* Bound the data in flight, including temporary files waiting for Resume. */
 #define SMALL_FILE_MAX_UNFINISHED_BYTES (8 * 1024 * 1024)
 
 /* A directory being copied into. It is finished, and gets the attributes of its
@@ -3792,7 +3825,8 @@ typedef struct SmallFileCopy {
     GError *error;
 } SmallFileCopy;
 
-/* Only used from the job's thread, apart from the pool and finished queue. */
+/* Workers share the pool and finished queue. The publication lock also
+ * protects recovery messages until all workers have finished. */
 typedef struct SmallFileCopier {
     GThreadPool *pool;
     GAsyncQueue *finished;
@@ -3801,7 +3835,9 @@ typedef struct SmallFileCopier {
     goffset unfinished_bytes;
     GQueue outcomes;
     GHashTable *dest_keys;
-    GFile *last_replaced;
+    GMutex publish_lock;
+    GHashTable *recovery_messages;
+    gboolean has_renames;
     SourceInfo *source_info;
     TransferInfo *transfer_info;
 } SmallFileCopier;
@@ -3867,10 +3903,19 @@ set_error_from_errno (GError     **error,
                  format, g_strerror (errsv));
 }
 
+static gboolean
+small_file_can_continue (CommonJob *job,
+                         GError   **error)
+{
+    nemo_progress_info_wait_if_paused (job->progress);
+    return !g_cancellable_set_error_if_cancelled (job->cancellable, error);
+}
+
 /* Copies until the end of the file. If it has grown too large by now, this stops
  * and fails with G_IO_ERROR_MESSAGE_TOO_LARGE. */
 static gboolean
-copy_fd_contents (int       src_fd,
+copy_fd_contents (CommonJob *job,
+                  int       src_fd,
                   int       dest_fd,
                   goffset  *num_bytes,
                   GError  **error)
@@ -3883,6 +3928,9 @@ copy_fd_contents (int       src_fd,
     while (TRUE) {
         gssize n_read, n_written, pos;
 
+        if (!small_file_can_continue (job, error)) {
+            return FALSE;
+        }
         n_read = read (src_fd, buffer, buffer_size);
         if (n_read < 0 && errno == EINTR) {
             continue;
@@ -3900,6 +3948,9 @@ copy_fd_contents (int       src_fd,
         }
 
         for (pos = 0; pos < n_read; pos += n_written) {
+            if (!small_file_can_continue (job, error)) {
+                return FALSE;
+            }
             n_written = write (dest_fd, buffer + pos, n_read - pos);
             if (n_written < 0 && errno == EINTR) {
                 n_written = 0;
@@ -3961,18 +4012,51 @@ replace_file (const char *temp_path,
     return res;
 }
 
+/* A destination may have appeared while we were writing. Never fall back
+ * to an ordinary rename for a new file, even after checking for conflicts. */
+static int
+publish_new_file (CommonJob  *job,
+                  const char *temp_path,
+                  const char *dest_path)
+{
+#ifdef RENAME_NOREPLACE
+    int res = renameat2 (AT_FDCWD, temp_path, AT_FDCWD, dest_path, RENAME_NOREPLACE);
+
+    if (res == 0 || (errno != EINVAL && errno != ENOSYS && errno != EOPNOTSUPP)) {
+        return res;
+    }
+#endif
+
+    /* A hard link also fails atomically if the destination already exists. */
+    if (!small_file_can_continue (job, NULL)) {
+        errno = ECANCELED;
+        return -1;
+    }
+    if (link (temp_path, dest_path) < 0) {
+        return -1;
+    }
+
+    /* The complete file is already visible. Don't retry the copy if only
+     * removal of the temporary name fails. */
+    if (unlink (temp_path) < 0) {
+        g_warning ("Failed to remove temporary file %s: %s", temp_path, g_strerror (errno));
+    }
+    return 0;
+}
+
 /* Removes the file if it's still the one that was created. Tries for a while, so
  * that a short interruption of the connection doesn't leave it behind. */
 static gboolean
-remove_incomplete_file (const char        *path,
+remove_incomplete_file (GCancellable      *cancellable,
+                        const char        *path,
                         const struct stat *created)
 {
     struct stat current;
     gint64 end_time;
     gulong delay;
 
-    end_time = g_get_monotonic_time () + 2 * G_USEC_PER_SEC;
-    for (delay = G_USEC_PER_SEC / 10; ; delay *= 2) {
+    end_time = g_get_monotonic_time () + 6 * G_USEC_PER_SEC;
+    for (delay = G_USEC_PER_SEC / 10; ; delay = MIN (delay * 2, G_USEC_PER_SEC)) {
         if (lstat (path, &current) == 0) {
             if (current.st_dev != created->st_dev ||
                 current.st_ino != created->st_ino) {
@@ -3991,28 +4075,45 @@ remove_incomplete_file (const char        *path,
         if (g_get_monotonic_time () + (gint64) delay > end_time) {
             return FALSE;
         }
-        g_usleep (delay);
+        /* Always try to remove our temporary file once, even on Stop.
+         * Don't keep the job alive waiting for a disconnected server. */
+        GPollFD pollfd;
+        if (g_cancellable_is_cancelled (cancellable)) {
+            return FALSE;
+        }
+        if (g_cancellable_make_pollfd (cancellable, &pollfd)) {
+            int ready = g_poll (&pollfd, 1, delay / 1000);
+            g_cancellable_release_fd (cancellable);
+            if (ready < 0 && errno != EINTR) {
+                g_usleep (G_USEC_PER_SEC / 20);
+            }
+        } else {
+            g_usleep (G_USEC_PER_SEC / 20);
+        }
+        if (g_cancellable_is_cancelled (cancellable)) {
+            return FALSE;
+        }
     }
 }
 
 /* Does what g_file_copy() does for a small regular file, with these differences:
  *
- * - Failures to write back or flush a new file that show up when setting its times
- *   are reported. g_file_copy() ignores them.
- * - A failed copy never touches the file that was going to be replaced, and the
- *   incomplete file is removed, if the server can still be reached. When g_file_copy() fails to read the
- *   source, it still replaces the destination, with what it had until then.
- * - Replacing a file on a CIFS mount takes one flush instead of two.
+ * - Write and flush a temporary file in the destination directory, even
+ *   for new files. If the server goes away before cleanup, a partial file
+ *   must not look like a completed copy on a subsequent "Skip All".
+ * - Only replace an existing file when the user has agreed to do so.
  *
  * Returns FALSE if nothing was done, because this isn't a plain case or the files
  * couldn't be opened. g_file_copy() has to be used then, and will come up with the
  * right error. Otherwise, the outcome is in success and error. */
 static gboolean
-copy_small_file_contents (GFile           *src,
+copy_small_file_contents (CommonJob       *job,
+                          GFile           *src,
                           GFile           *dest,
                           GFileCopyFlags   flags,
                           gboolean        *success,
                           goffset         *num_bytes,
+                          gboolean        *can_retry,
                           GError         **error)
 {
     g_autofree char *src_path = g_file_get_path (src);
@@ -4023,7 +4124,6 @@ copy_small_file_contents (GFile           *src,
     g_autofree char *src_fd_path = NULL;
     g_autoptr (GFile) opened_src = NULL;
     g_autoptr (GFileInfo) info = NULL;
-    const char *written_path;
     gboolean overwrite = (flags & G_FILE_COPY_OVERWRITE) != 0;
     int src_fd, dest_fd;
     struct stat src_stat, dest_stat, written_stat;
@@ -4033,7 +4133,13 @@ copy_small_file_contents (GFile           *src,
 
     *success = FALSE;
     *num_bytes = 0;
+    if (can_retry != NULL) {
+        *can_retry = TRUE;
+    }
 
+    if (!small_file_can_continue (job, error)) {
+        return TRUE;
+    }
     if (src_path == NULL || dest_path == NULL) {
         return FALSE;
     }
@@ -4088,28 +4194,29 @@ copy_small_file_contents (GFile           *src,
             return FALSE;
         }
         close (dest_fd);
-
-        dest_dir = g_path_get_dirname (dest_path);
-        temp_path = g_build_filename (dest_dir, ".goutputstream-XXXXXX", NULL);
-        written_path = temp_path;
-        dest_fd = g_mkstemp_full (temp_path, O_WRONLY | O_CLOEXEC, mode);
-    } else {
-        written_path = dest_path;
-        dest_fd = open (dest_path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
-
-        if (dest_fd < 0 && errno == EEXIST) {
-            set_error_from_errno (error, "%s", EEXIST);
-            close (src_fd);
-            return TRUE;
-        }
-    }
-    if (dest_fd < 0) {
+    } else if (lstat (dest_path, &dest_stat) == 0) {
+        /* Avoid staging files that will be skipped or replaced. The final
+         * publication still has to check for a concurrent creator. */
+        set_error_from_errno (error, "%s", EEXIST);
         close (src_fd);
-        return FALSE;
+        return TRUE;
     }
 
-    if (copy_fd_contents (src_fd, dest_fd, num_bytes, error)) {
-        g_autoptr (GFile) written = g_file_new_for_path (written_path);
+    if (!small_file_can_continue (job, error)) {
+        close (src_fd);
+        return TRUE;
+    }
+    dest_dir = g_path_get_dirname (dest_path);
+    temp_path = g_build_filename (dest_dir, ".goutputstream-XXXXXX", NULL);
+    dest_fd = g_mkstemp_full (temp_path, O_WRONLY | O_CLOEXEC, mode);
+    if (dest_fd < 0) {
+        set_error_from_errno (error, _("Error opening file for writing: %s"), errno);
+        close (src_fd);
+        return TRUE;
+    }
+
+    if (copy_fd_contents (job, src_fd, dest_fd, num_bytes, error)) {
+        g_autoptr (GFile) written = g_file_new_for_path (temp_path);
 
         *success = TRUE;
 
@@ -4118,9 +4225,9 @@ copy_small_file_contents (GFile           *src,
                                          G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
                                          NULL, NULL);
 
-        /* A replacement has to be on the server's disk before it takes the name
-         * of the old file. */
-        if (overwrite && fsync_retrying (dest_fd) < 0) {
+        if (!small_file_can_continue (job, error)) {
+            *success = FALSE;
+        } else if (fsync_retrying (dest_fd) < 0) {
             set_error_from_errno (error, _("Error writing to file: %s"), errno);
             *success = FALSE;
         }
@@ -4136,26 +4243,52 @@ copy_small_file_contents (GFile           *src,
     }
     close (src_fd);
 
-    if (*success && overwrite && replace_file (written_path, dest_path) < 0) {
-        set_error_from_errno (error, _("Error renaming temporary file: %s"), errno);
+    if (*success && !small_file_can_continue (job, error)) {
         *success = FALSE;
     }
 
-    /* The kernel's SMB client flushes a file first if it still has it open for
-     * writing, which includes files that were closed recently. That doesn't apply
-     * to replacements, because renaming ends it, but it's what flushes new files.
-     * So unless setting the times isn't possible, a failure can mean that the
-     * contents of a new file didn't make it to the server's disk.
-     *
-     * Don't set the times before closing the file. The SMB client would then show
-     * the current time for a while. */
-    if (*success &&
-        utimensat (AT_FDCWD, dest_path, times, AT_SYMLINK_NOFOLLOW) < 0 &&
-        !overwrite &&
+    /* Set times after closing the file. For new files, check for delayed
+     * write errors before publishing. For replacements, setting times after
+     * the rename avoids a second CIFS flush. */
+    if (*success && !overwrite &&
+        utimensat (AT_FDCWD, temp_path, times, AT_SYMLINK_NOFOLLOW) < 0 &&
         errno != EPERM && errno != EACCES && errno != EINVAL &&
         errno != ENOSYS && errno != EOPNOTSUPP) {
         set_error_from_errno (error, _("Error writing to file: %s"), errno);
         *success = FALSE;
+    }
+
+    /* Serialize only the final rename, not writes or syncs. After Stop
+     * or Pause, at most one worker can be inside publication. Never hold
+     * the progress mutex during a filesystem operation. */
+    if (*success) {
+        SmallFileCopier *copier = job->small_file_copier;
+
+        g_mutex_lock (&copier->publish_lock);
+        if (!small_file_can_continue (job, error)) {
+            *success = FALSE;
+        } else if ((overwrite ? replace_file (temp_path, dest_path)
+                              : publish_new_file (job, temp_path, dest_path)) < 0) {
+            int errsv = errno;
+
+            *success = FALSE;
+            if (overwrite && lstat (dest_path, &dest_stat) < 0) {
+                /* SMB can remove the old name before failing the rename.
+                 * A disconnected server cannot confirm either name. */
+                g_autofree char *name = g_filename_display_name (temp_path);
+                g_autofree char *target = g_filename_display_name (dest_path);
+                can_remove = FALSE;
+                g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                             _("Replacement failed for “%s”. Check for the copied file at “%s”."), target, name);
+                g_hash_table_add (copier->recovery_messages, g_strdup ((*error)->message));
+            } else {
+                set_error_from_errno (error, _("Error renaming temporary file: %s"), errsv);
+            }
+        }
+        g_mutex_unlock (&copier->publish_lock);
+        if (*success && overwrite) {
+            utimensat (AT_FDCWD, dest_path, times, AT_SYMLINK_NOFOLLOW);
+        }
     }
 
     if (*success) {
@@ -4171,7 +4304,13 @@ copy_small_file_contents (GFile           *src,
             utimensat (AT_FDCWD, dest_path, times, AT_SYMLINK_NOFOLLOW);
         }
     } else if (can_remove) {
-        removed = remove_incomplete_file (written_path, &written_stat);
+        removed = remove_incomplete_file (job->cancellable, temp_path, &written_stat);
+    }
+
+    /* Don't accumulate more temporary files if the server is still
+     * unreachable, or the first file could not be identified safely. */
+    if (!*success && !removed && can_retry != NULL) {
+        *can_retry = FALSE;
     }
 
     if (too_large && removed) {
@@ -4182,14 +4321,18 @@ copy_small_file_contents (GFile           *src,
     return TRUE;
 }
 
-static void
-attempt_small_file_copy (SmallFileCopy *copy)
+static gboolean
+attempt_small_file_copy (CommonJob     *job,
+                         SmallFileCopy *copy)
 {
-    copy->attempted = copy_small_file_contents (copy->src, copy->dest,
+    gboolean can_retry;
+
+    copy->attempted = copy_small_file_contents (job, copy->src, copy->dest,
                                                 get_file_copy_flags (copy->overwrite,
                                                                      copy->readonly_source_fs),
                                                 &copy->success, &copy->num_bytes,
-                                                &copy->error);
+                                                &can_retry, &copy->error);
+    return can_retry;
 }
 
 static void
@@ -4200,46 +4343,28 @@ small_file_copy_thread_func (gpointer data,
     CopyMoveJob *job = user_data;
 
     if (!g_cancellable_set_error_if_cancelled (job->common.cancellable, &copy->error)) {
-        /* Files that were started are finished even if the job is cancelled, so
-         * that cancelling doesn't leave several incomplete files behind. */
-        attempt_small_file_copy (copy);
+        gboolean can_retry = attempt_small_file_copy (&job->common, copy);
 
         if (copy->replace_existing && copy->error != NULL &&
             IS_IO_ERROR (copy->error, EXISTS)) {
             g_clear_error (&copy->error);
             copy->overwrite = TRUE;
-            attempt_small_file_copy (copy);
+            can_retry = attempt_small_file_copy (&job->common, copy);
         }
 
-        /* If the connection drops, that fails every file being copied at the
-         * time, but it's often back right away. A failed attempt leaves nothing
-         * behind, so start over once. */
-        if (copy->error != NULL &&
+        /* Retry a transient failure once if the temporary file is gone. */
+        if (can_retry && copy->error != NULL &&
             !IS_IO_ERROR (copy->error, EXISTS) &&
             !IS_IO_ERROR (copy->error, NO_SPACE) &&
             !g_cancellable_is_cancelled (job->common.cancellable)) {
-            GError *first_error = g_steal_pointer (&copy->error);
-
-            attempt_small_file_copy (copy);
-
-            /* If the first attempt created a file, but couldn't remove it, that
-             * would now look like a conflict, here or in copy_move_file(). Report
-             * what really happened. If a replacement can't be attempted again,
-             * leave it to copy_move_file(): the old file may be gone. */
-            if (!copy->overwrite &&
-                (!copy->attempted ||
-                 (copy->error != NULL && IS_IO_ERROR (copy->error, EXISTS)))) {
-                copy->attempted = TRUE;
-                g_clear_error (&copy->error);
-                copy->error = g_steal_pointer (&first_error);
-            }
-            g_clear_error (&first_error);
+            g_clear_error (&copy->error);
+            attempt_small_file_copy (&job->common, copy);
         }
     } else {
         copy->attempted = TRUE;
     }
 
-    g_async_queue_push (job->small_file_copier->finished, copy);
+    g_async_queue_push (job->common.small_file_copier->finished, copy);
 }
 
 /* Creates the copier if it's worth using for the destination. The
@@ -4263,8 +4388,11 @@ start_small_file_copier (CopyMoveJob  *job,
                        MAX_SMALL_FILE_COPY_THREADS);
     }
 
+    /* A single small file also needs safe publication, especially when
+     * retrying only the file that failed in a larger batch. */
     if (threads < 2 ||
-        source_info->num_files < 2 ||
+        source_info->num_files == 0 ||
+        (source_info->num_files == 1 && source_info->num_bytes > SMALL_FILE_MAX_SIZE) ||
         job->is_move ||
         job->destination == NULL ||
         job->target_name != NULL ||
@@ -4286,6 +4414,8 @@ start_small_file_copier (CopyMoveJob  *job,
     }
 
     copier = g_new0 (SmallFileCopier, 1);
+    g_mutex_init (&copier->publish_lock);
+    copier->recovery_messages = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
     copier->pool = pool;
     copier->finished = g_async_queue_new ();
     copier->max_copies = threads;
@@ -4293,7 +4423,7 @@ start_small_file_copier (CopyMoveJob  *job,
     copier->dest_keys = g_hash_table_new (g_str_hash, g_str_equal);
     copier->source_info = source_info;
     copier->transfer_info = transfer_info;
-    job->small_file_copier = copier;
+    job->common.small_file_copier = copier;
 }
 
 static void
@@ -4336,7 +4466,7 @@ wait_for_small_files (SmallFileCopier *copier)
 static void
 handle_small_file_outcome (CopyMoveJob *job)
 {
-    SmallFileCopier *copier = job->small_file_copier;
+    SmallFileCopier *copier = job->common.small_file_copier;
     SmallFileCopy *copy;
 
     if (g_queue_is_empty (&copier->outcomes)) {
@@ -4385,25 +4515,20 @@ handle_small_file_outcome (CopyMoveJob *job)
     g_free (copy);
 }
 
-/* The contents of replacements are flushed before they are renamed, so after a
- * crash of the server, either the old or the new file is there, complete. This is
- * a best effort to have the renames on disk too when the job ends. On filesystems
- * that commit such changes in order, like ZFS, ext4 and XFS, flushing any file
- * afterwards does that for all of them, so use an empty temporary one. */
+/* Best effort to commit the batch of renames on filesystems that commit
+ * changes in order. Use the job root so we don't change the modification
+ * time of a newly copied subdirectory after its attributes have been set. */
 static void
-flush_replacements (CopyMoveJob *job)
+flush_renames (CopyMoveJob *job)
 {
-    g_autofree char *dir_path = NULL;
     g_autofree char *temp_path = NULL;
     int fd;
 
-    if (job->small_file_copier->last_replaced == NULL) {
+    if (!job->common.small_file_copier->has_renames || job_aborted (&job->common)) {
         return;
     }
 
-    /* The times of that directory just changed anyway */
-    dir_path = g_path_get_dirname (g_file_peek_path (job->small_file_copier->last_replaced));
-    temp_path = g_build_filename (dir_path, ".goutputstream-XXXXXX", NULL);
+    temp_path = g_build_filename (g_file_peek_path (job->destination), ".goutputstream-XXXXXX", NULL);
     fd = g_mkstemp_full (temp_path, O_WRONLY | O_CLOEXEC, 0600);
     if (fd < 0) {
         return;
@@ -4419,7 +4544,7 @@ flush_replacements (CopyMoveJob *job)
 static void
 drain_small_file_copier (CopyMoveJob *job)
 {
-    SmallFileCopier *copier = job->small_file_copier;
+    SmallFileCopier *copier = job->common.small_file_copier;
 
     while (copier != NULL &&
            (copier->num_unfinished > 0 || !g_queue_is_empty (&copier->outcomes))) {
@@ -4430,21 +4555,33 @@ drain_small_file_copier (CopyMoveJob *job)
 static void
 finish_small_file_copier (CopyMoveJob *job)
 {
-    SmallFileCopier *copier = job->small_file_copier;
+    SmallFileCopier *copier = job->common.small_file_copier;
 
     if (copier == NULL) {
         return;
     }
 
     drain_small_file_copier (job);
-    flush_replacements (job);
+    flush_renames (job);
 
     g_thread_pool_free (copier->pool, FALSE, TRUE);
-    g_clear_object (&copier->last_replaced);
+    g_mutex_clear (&copier->publish_lock);
+    /* Stop or Skip All may have suppressed individual recovery warnings. */
+    GHashTableIter iter;
+    gpointer message;
+    g_hash_table_iter_init (&iter, copier->recovery_messages);
+    while (g_hash_table_iter_next (&iter, &message, NULL)) {
+        if (job->writeback_error != NULL) {
+            g_prefix_error (&job->writeback_error, "%s\n", (char *) message);
+        } else {
+            job->writeback_error = g_error_new_literal (G_IO_ERROR, G_IO_ERROR_FAILED, message);
+        }
+    }
+    g_hash_table_unref (copier->recovery_messages);
     g_async_queue_unref (copier->finished);
     g_hash_table_unref (copier->dest_keys);
     g_free (copier);
-    job->small_file_copier = NULL;
+    job->common.small_file_copier = NULL;
 }
 
 /* Identifies a (native) destination, treating names as equal if any server might. */
@@ -4476,7 +4613,7 @@ copy_small_file (CopyMoveJob *job,
                  GdkPoint    *position,
                  gboolean     readonly_source_fs)
 {
-    SmallFileCopier *copier = job->small_file_copier;
+    SmallFileCopier *copier = job->common.small_file_copier;
     SmallFileCopy *copy;
     GFile *dest;
     const char *src_path;
@@ -4515,6 +4652,12 @@ copy_small_file (CopyMoveJob *job,
             copier->unfinished_bytes + src_stat.st_size > SMALL_FILE_MAX_UNFINISHED_BYTES) ||
            !g_queue_is_empty (&copier->outcomes)) {
         handle_small_file_outcome (job);
+    }
+
+    if (!small_file_can_continue (&job->common, NULL)) {
+        g_free (dest_key);
+        g_object_unref (dest);
+        return TRUE;
     }
 
     copy = g_new0 (SmallFileCopy, 1);
@@ -5016,7 +5159,7 @@ copy_file_progress_callback (goffset current_num_bytes,
             !nemo_writeback_pacer_add (pdata->job->writeback_pacer,
                                        new_size,
                                        &pdata->job->writeback_error)) {
-            g_cancellable_cancel (pdata->job->common.cancellable);
+            nemo_progress_info_cancel (pdata->job->common.progress);
         }
 	}
 }
@@ -5128,6 +5271,7 @@ typedef struct {
 	GFile *dest_dir;
 	GtkWindow *parent;
 	ConflictResponseData *resp_data;
+    GCancellable *cancellable;
 } ConflictDialogData;
 
 static gboolean
@@ -5136,6 +5280,11 @@ do_run_conflict_dialog (gpointer _data)
 	ConflictDialogData *data = _data;
 	GtkWidget *dialog;
 	int response;
+
+    if (g_cancellable_is_cancelled (data->cancellable)) {
+        data->resp_data->id = GTK_RESPONSE_CANCEL;
+        return FALSE;
+    }
 
 	dialog = nemo_file_conflict_dialog_new (data->parent,
 						    data->src,
@@ -5169,9 +5318,8 @@ run_conflict_dialog (CommonJob *job,
 	ConflictDialogData *data;
 	ConflictResponseData *resp_data;
 
-    nemo_progress_info_pause (job->progress);
-
 	data = g_new0 (ConflictDialogData, 1);
+    data->cancellable = pause_for_dialog (job);
 	data->parent = job->parent_window;
 	data->src = src;
 	data->dest = dest;
@@ -5242,6 +5390,7 @@ copy_move_file (CopyMoveJob *copy_job,
 	int response;
 	ProgressData pdata;
 	gboolean would_recurse, is_merge;
+	gboolean staged;
 	CommonJob *job;
 	gboolean res;
 	int unique_name_nr;
@@ -5373,6 +5522,7 @@ copy_move_file (CopyMoveJob *copy_job,
 	pdata.source_info = source_info;
 	pdata.transfer_info = transfer_info;
 
+	staged = attempt != NULL;
 	if (attempt != NULL) {
 		copy_file_progress_callback (attempt->num_bytes, attempt->num_bytes, &pdata);
 		res = attempt->success;
@@ -5385,9 +5535,10 @@ copy_move_file (CopyMoveJob *copy_job,
 				   copy_file_progress_callback,
 				   &pdata,
 				   &error);
-	} else if (copy_job->small_file_copier != NULL &&
+	} else if (copy_job->common.small_file_copier != NULL &&
 		   !job_aborted (job) &&
-		   copy_small_file_contents (src, dest, flags, &res, &num_bytes, &error)) {
+		   copy_small_file_contents (job, src, dest, flags, &res, &num_bytes, NULL, &error)) {
+		staged = TRUE;
 		copy_file_progress_callback (num_bytes, num_bytes, &pdata);
 	} else {
 		res = g_file_copy (src, dest,
@@ -5398,8 +5549,8 @@ copy_move_file (CopyMoveJob *copy_job,
 				   &error);
 	}
 
-	if (res && overwrite && copy_job->small_file_copier != NULL) {
-		g_set_object (&copy_job->small_file_copier->last_replaced, dest);
+	if (res && staged) {
+		copy_job->common.small_file_copier->has_renames = TRUE;
 	}
 
 	if (res) {
@@ -5674,6 +5825,9 @@ copy_move_file (CopyMoveJob *copy_job,
 					GTK_STOCK_CANCEL, SKIP_ALL, SKIP,
 					NULL);
 
+        if (job->small_file_copier != NULL && !job_aborted (job)) {
+            g_hash_table_remove (job->small_file_copier->recovery_messages, details);
+        }
 		g_error_free (error);
 
 		if (response == 0 || response == GTK_RESPONSE_DELETE_EVENT) {
