@@ -70,8 +70,6 @@ GType       nemo_icon_canvas_item_get_type                 (void);
 void        nemo_icon_canvas_item_set_image                (NemoIconCanvasItem       *item,
 								GdkPixbuf                    *image);
 cairo_surface_t* nemo_icon_canvas_item_get_drag_surface    (NemoIconCanvasItem       *item);
-void        nemo_icon_canvas_item_set_emblems              (NemoIconCanvasItem       *item,
-								GList                        *emblem_pixbufs);
 void        nemo_icon_canvas_item_set_show_stretch_handles (NemoIconCanvasItem       *item,
 								gboolean                      show_stretch_handles);
 double      nemo_icon_canvas_item_get_max_text_width       (NemoIconCanvasItem       *item);
