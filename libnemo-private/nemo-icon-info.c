@@ -901,9 +901,9 @@ nemo_icon_get_emblem_size_for_icon_size (guint size)
 	if (size >= 192)
 		return 64;
 	if (size >= 96)
-		return 48;
-	if (size >= 64)
 		return 32;
+	if (size >= 64)
+		return 24;
 	if (size >= 48)
 		return 24;
 	if (size >= 32)
