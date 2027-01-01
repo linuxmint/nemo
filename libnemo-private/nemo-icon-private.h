@@ -130,8 +130,9 @@ struct NemoIconContainerDetails {
 	GList *icons;
 	GList *new_icons;
 	GHashTable *icon_set;
-	/* Temporary icon->index+1 map used during bulk add to avoid O(n^2) g_list_index. */
-	GHashTable *icon_index_map;
+	/* Whether the index in each icon matches its position in the list above.
+	 * Call nemo_icon_container_icons_changed () after changing that list. */
+	gboolean icon_indexes_valid;
 
 	/* Current icon for keyboard navigation. */
 	NemoIcon *keyboard_focus;
@@ -380,7 +381,9 @@ void          nemo_icon_container_icon_raise                  (NemoIconContainer
                                                                NemoIcon *icon);
 void          nemo_icon_container_finish_adding_icon                (NemoIconContainer *container,
                                                                      NemoIcon           *icon);
-void          nemo_icon_container_clear_icon_index_map              (NemoIconContainer *container);
+void          nemo_icon_container_icons_changed                     (NemoIconContainer *container);
+int           nemo_icon_container_get_icon_index                    (NemoIconContainer *container,
+								      NemoIcon              *icon);
 gboolean      nemo_icon_container_icon_is_positioned (const NemoIcon *icon);
 void          nemo_icon_container_sort_icons (NemoIconContainer *container,
                                               GList            **icons);
