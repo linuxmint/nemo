@@ -95,7 +95,8 @@ nemo_icon_view_grid_container_get_icon_images (NemoIconContainer *container,
 	}
 
 	emblem_icons = nemo_file_get_emblem_icons (file,
-                                               nemo_view_get_directory_as_file (NEMO_VIEW (icon_view)));
+                                               nemo_view_get_directory_as_file (NEMO_VIEW (icon_view)),
+                                               flags);
 
     scale = gtk_widget_get_scale_factor (GTK_WIDGET (icon_view));
 	icon_info = nemo_file_get_icon (file, size, GET_VIEW_CONSTANT (container, max_text_width_standard), scale, flags);

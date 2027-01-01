@@ -358,7 +358,7 @@ nemo_list_model_get_value (GtkTreeModel *tree_model, GtkTreeIter *iter, int colu
 			}
 
             icon_info = nemo_file_get_icon (file, icon_size, 0, icon_scale, flags);
-            emblem_icons = nemo_file_get_emblem_icons (file, parent_file);
+            emblem_icons = nemo_file_get_emblem_icons (file, parent_file, flags);
 
             if (emblem_icons) {
                 GdkPixbuf *initial_pixbuf;

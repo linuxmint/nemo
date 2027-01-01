@@ -278,7 +278,7 @@ get_menu_icon_for_file (TreeNode *node,
         parent_file = node->parent->file;
     }
 
-    emblem_icons = nemo_file_get_emblem_icons (node->file, parent_file);
+    emblem_icons = nemo_file_get_emblem_icons (node->file, parent_file, flags);
 
     /* pick only the first emblem for the tree view */
     l = emblem_icons;

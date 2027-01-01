@@ -4685,8 +4685,7 @@ nemo_file_get_gicon (NemoFile *file,
 	const char *name;
 	GPtrArray *prepend_array;
 	GMount *mount;
-	GIcon *icon, *mount_icon = NULL, *emblemed_icon;
-	GEmblem *emblem;
+	GIcon *icon, *mount_icon = NULL;
 	int i;
 	gboolean is_folder = FALSE, is_inode_directory = FALSE;
 
@@ -4704,8 +4703,7 @@ nemo_file_get_gicon (NemoFile *file,
 		icon = NULL;
 
 		/* fetch the mount icon here, we'll use it later */
-		if (flags & NEMO_FILE_ICON_FLAGS_USE_MOUNT_ICON ||
-		    flags & NEMO_FILE_ICON_FLAGS_USE_MOUNT_ICON_AS_EMBLEM) {
+		if (flags & NEMO_FILE_ICON_FLAGS_USE_MOUNT_ICON) {
 			mount = nemo_file_get_mount (file);
 
 			if (mount != NULL) {
@@ -4769,23 +4767,9 @@ nemo_file_get_gicon (NemoFile *file,
 			icon = g_object_ref (file->details->icon);
 		}
 
-		if ((flags & NEMO_FILE_ICON_FLAGS_USE_MOUNT_ICON) &&
-		    mount_icon != NULL) {
+		if (mount_icon != NULL) {
 			g_object_unref (icon);
 			icon = mount_icon;
-		} else if ((flags & NEMO_FILE_ICON_FLAGS_USE_MOUNT_ICON_AS_EMBLEM) &&
-			     mount_icon != NULL && !g_icon_equal (mount_icon, icon)) {
-
-			emblem = g_emblem_new (mount_icon);
-			emblemed_icon = g_emblemed_icon_new (icon, emblem);
-
-			g_object_unref (emblem);
-			g_object_unref (icon);
-			g_object_unref (mount_icon);
-
-			icon = emblemed_icon;
-		} else if (mount_icon != NULL) {
-			g_object_unref (mount_icon);
 		}
 
 		return icon;
@@ -7367,20 +7351,46 @@ nemo_file_is_launchable (NemoFile *file)
 }
 
 
+static GIcon *
+get_mount_emblem_icon (NemoFile *file)
+{
+    GIcon *custom_icon, *mount_icon;
+
+    if (file->details->mount == NULL || file->details->icon == NULL) {
+        return NULL;
+    }
+
+    custom_icon = get_custom_icon (file);
+    if (custom_icon != NULL) {
+        g_object_unref (custom_icon);
+        return NULL;
+    }
+
+    mount_icon = g_mount_get_icon (file->details->mount);
+    if (mount_icon != NULL && g_icon_equal (mount_icon, file->details->icon)) {
+        g_clear_object (&mount_icon);
+    }
+
+    return mount_icon;
+}
+
 /**
  * nemo_file_get_emblem_icons
  *
- * Return the list of names of emblems that this file should display,
+ * Return the list of emblem icons that this file should display,
  * in canonical order.
  * @file: NemoFile representing the file in question.
  * @view_file: NemoFile representing the view's directory_as_file.
+ * @flags: NEMO_FILE_ICON_FLAGS_USE_MOUNT_ICON_AS_EMBLEM adds the icon
+ * of the file's mount as the last emblem.
  *
- * Returns: A list of emblem names.
+ * Returns: A list of emblem icons.
  *
  **/
 GList *
 nemo_file_get_emblem_icons (NemoFile *file,
-                            NemoFile *view_file)
+                            NemoFile *view_file,
+                            NemoFileIconFlags flags)
 {
 	GList *keywords, *l;
 	GList *icons;
@@ -7416,6 +7426,14 @@ nemo_file_get_emblem_icons (NemoFile *file,
 	}
 
 	g_list_free_full (keywords, g_free);
+
+    if (flags & NEMO_FILE_ICON_FLAGS_USE_MOUNT_ICON_AS_EMBLEM) {
+        icon = get_mount_emblem_icon (file);
+
+        if (icon != NULL) {
+            icons = g_list_append (icons, icon);
+        }
+    }
 
 	return icons;
 }
