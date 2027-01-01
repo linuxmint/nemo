@@ -21,6 +21,7 @@
 G_BEGIN_DECLS
 
 typedef enum {
+    NEMO_EMBLEM_SIZE_DEFAULT,      /* nemo_icon_get_emblem_size_for_icon_size () */
     NEMO_EMBLEM_SIZE_EXTRA_SMALL,  /* ~20% of icon size */
     NEMO_EMBLEM_SIZE_SMALL,        /* ~33% of icon size */
     NEMO_EMBLEM_SIZE_MEDIUM,       /* ~45% of icon size */

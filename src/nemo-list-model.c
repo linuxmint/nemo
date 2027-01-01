@@ -370,7 +370,7 @@ nemo_list_model_get_value (GtkTreeModel *tree_model, GtkTreeIter *iter, int colu
                 /* pick only the first emblem for the list view */
                 l = emblem_icons;
                 if (l != NULL) {
-                    emblem = nemo_emblem_new (l->data, NEMO_EMBLEM_SIZE_MEDIUM, NEMO_EMBLEM_POSITION_LOWER_RIGHT);
+                    emblem = nemo_emblem_new (l->data, NEMO_EMBLEM_SIZE_DEFAULT, NEMO_EMBLEM_POSITION_LOWER_RIGHT);
                     GIcon *emblemed_icon = nemo_emblemed_icon_new (gicon, emblem);
 
                     g_object_unref (gicon);

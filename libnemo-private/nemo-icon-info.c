@@ -304,6 +304,20 @@ nemo_emblem_size_get_ratio (NemoEmblemSize size)
     }
 }
 
+static gint
+get_emblem_pixel_size (NemoEmblem *emblem,
+                       gint        icon_size,
+                       gint        scale)
+{
+    NemoEmblemSize size = nemo_emblem_get_size (emblem);
+
+    if (size == NEMO_EMBLEM_SIZE_DEFAULT) {
+        return nemo_icon_get_emblem_size_for_icon_size (icon_size) * scale;
+    }
+
+    return MAX ((gint) (icon_size * scale * nemo_emblem_size_get_ratio (size)), 8);
+}
+
 static NemoEmblemPosition
 auto_position_order[] = {
     NEMO_EMBLEM_POSITION_LOWER_RIGHT,
@@ -343,8 +357,7 @@ nemo_icon_info_lookup_emblemed (NemoEmblemedIcon *emblemed_icon,
 
     for (l = emblems; l != NULL; l = l->next) {
         NemoEmblem *emblem = NEMO_EMBLEM (l->data);
-        gdouble ratio = nemo_emblem_size_get_ratio (nemo_emblem_get_size (emblem));
-        gint epx = MAX ((gint)(MAX (base_w, base_h) * ratio), 8);
+        gint epx = get_emblem_pixel_size (emblem, size, scale);
         if (epx > max_emblem_px) {
             max_emblem_px = epx;
         }
@@ -371,7 +384,6 @@ nemo_icon_info_lookup_emblemed (NemoEmblemedIcon *emblemed_icon,
         NemoEmblem *emblem = NEMO_EMBLEM (l->data);
         GIcon *emblem_icon;
         NemoEmblemPosition pos;
-        gdouble ratio;
         gint emblem_px, dest_x, dest_y;
         GtkIconTheme *icon_theme;
         GtkIconInfo *emblem_gtkicon;
@@ -394,8 +406,10 @@ nemo_icon_info_lookup_emblemed (NemoEmblemedIcon *emblemed_icon,
             }
         }
 
-        ratio = nemo_emblem_size_get_ratio (nemo_emblem_get_size (emblem));
-        emblem_px = MAX ((gint)(MAX (base_w, base_h) * ratio), 8);
+        emblem_px = get_emblem_pixel_size (emblem, size, scale);
+        if (emblem_px == 0) {
+            continue;
+        }
 
         icon_theme = gtk_icon_theme_get_default ();
         emblem_gtkicon = gtk_icon_theme_lookup_by_gicon_for_scale (icon_theme,
@@ -881,16 +895,20 @@ nemo_get_icon_size_for_stock_size (GtkIconSize size)
 guint
 nemo_icon_get_emblem_size_for_icon_size (guint size)
 {
+	if (size >= 192)
+		return 64;
 	if (size >= 96)
 		return 48;
 	if (size >= 64)
 		return 32;
 	if (size >= 48)
 		return 24;
-	if (size >= 24)
+	if (size >= 32)
 		return 16;
-	if (size >= 16)
+	if (size >= 24)
 		return 12;
+	if (size >= 16)
+		return 8;
 
 	return 0; /* no emblems for smaller sizes */
 }

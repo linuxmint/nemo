@@ -122,7 +122,7 @@ nemo_emblem_get_icon (NemoEmblem *emblem)
 NemoEmblemSize
 nemo_emblem_get_size (NemoEmblem *emblem)
 {
-    g_return_val_if_fail (NEMO_IS_EMBLEM (emblem), NEMO_EMBLEM_SIZE_SMALL);
+    g_return_val_if_fail (NEMO_IS_EMBLEM (emblem), NEMO_EMBLEM_SIZE_DEFAULT);
 
     return emblem->size;
 }
