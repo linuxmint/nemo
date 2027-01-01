@@ -223,10 +223,6 @@ typedef struct {
 	void         (* icon_rename_ended)        (NemoIconContainer *container,
 						   NemoIconData *data,
 						   const char *text);
-	void	     (* icon_stretch_started)     (NemoIconContainer *container,
-						   NemoIconData *data);
-	void	     (* icon_stretch_ended)       (NemoIconContainer *container,
-						   NemoIconData *data);
 	int	     (* preview)		  (NemoIconContainer *container,
 						   NemoIconData *data,
 						   gboolean start_flag);
@@ -314,10 +310,6 @@ void			  nemo_icon_container_invert_selection				(NemoIconContainer  *view);
 void              nemo_icon_container_set_selection                 (NemoIconContainer  *view,
 									 GList                  *selection);
 GArray    *       nemo_icon_container_get_selected_icon_locations   (NemoIconContainer  *view);
-gboolean          nemo_icon_container_has_stretch_handles           (NemoIconContainer  *container);
-gboolean          nemo_icon_container_is_stretched                  (NemoIconContainer  *container);
-void              nemo_icon_container_show_stretch_handles          (NemoIconContainer  *container);
-void              nemo_icon_container_unstretch                     (NemoIconContainer  *container);
 void              nemo_icon_container_start_renaming_selected_item  (NemoIconContainer  *container,
 									 gboolean                select_all);
 /* options */

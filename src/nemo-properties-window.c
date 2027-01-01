@@ -470,9 +470,6 @@ reset_icon (NemoPropertiesWindow *properties_window)
 		file = NEMO_FILE (l->data);
 
 		nemo_file_set_metadata (file,
-					    NEMO_METADATA_KEY_ICON_SCALE,
-					    NULL, NULL);
-		nemo_file_set_metadata (file,
 					    NEMO_METADATA_KEY_CUSTOM_ICON,
 					    NULL, NULL);
         nemo_file_set_metadata (file,
@@ -5429,7 +5426,6 @@ set_icon (const char* icon_string, NemoPropertiesWindow *properties_window)
 
                 nemo_file_set_metadata (file, NEMO_METADATA_KEY_CUSTOM_ICON_NAME, NULL, NULL);
 				nemo_file_set_metadata (file, NEMO_METADATA_KEY_CUSTOM_ICON, NULL, real_icon_uri);
-				nemo_file_set_metadata (file, NEMO_METADATA_KEY_ICON_SCALE, NULL, NULL);
 
 				g_free (real_icon_uri);
 			}
@@ -5454,7 +5450,6 @@ set_icon (const char* icon_string, NemoPropertiesWindow *properties_window)
             } else {
                 nemo_file_set_metadata (file, NEMO_METADATA_KEY_CUSTOM_ICON, NULL, NULL);
                 nemo_file_set_metadata (file, NEMO_METADATA_KEY_CUSTOM_ICON_NAME, NULL, icon_string);
-                nemo_file_set_metadata (file, NEMO_METADATA_KEY_ICON_SCALE, NULL, NULL);
             }
 
             g_free (file_uri);

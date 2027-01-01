@@ -52,18 +52,8 @@ typedef struct {
 
 typedef enum {
 	DRAG_STATE_INITIAL,
-	DRAG_STATE_MOVE_OR_COPY,
-	DRAG_STATE_STRETCH
+	DRAG_STATE_MOVE_OR_COPY
 } DragState;
-
-typedef struct {
-	/* Pointer position in canvas coordinates. */
-	int pointer_x, pointer_y;
-
-	/* Icon top, left, and size in canvas coordinates. */
-	int icon_x, icon_y;
-	guint icon_size;
-} StretchState;
 
 typedef enum {
 	AXIS_NONE,
@@ -142,15 +132,6 @@ struct NemoIconContainerDetails {
         /* Last highlighted drop target. */
 	NemoIcon *drop_target;
 
-	/* Current icon with stretch handles, so we have only one. */
-	NemoIcon *stretch_icon;
-	double stretch_initial_x, stretch_initial_y;
-		/* The position we are scaling to on stretch */
-	double world_x;
-	double world_y;
-	
-	guint stretch_initial_size;
-
 	/* Timeout used to make a selected icon fully visible after a short
 	 * period of time. (The timeout is needed to make sure
 	 * double-clicking still works.)
@@ -177,7 +158,6 @@ struct NemoIconContainerDetails {
 	int drag_x, drag_y;
 	DragState drag_state;
 	gboolean drag_started;
-	StretchState stretch_start;
 	gboolean drag_allow_moves;
 
 	gboolean icon_selected_on_button_down;
@@ -199,9 +179,6 @@ struct NemoIconContainerDetails {
 
 	/* Idle ID. */
 	guint idle_id;
-
-	/* Idle handler for stretch code */
-	guint stretch_idle_id;
 
 	/* Align idle id */
 	guint align_idle_id;

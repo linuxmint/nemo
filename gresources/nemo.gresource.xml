@@ -17,7 +17,6 @@
     <file>nemo-shell-ui.xml</file>
     <file>nemo-tree-sidebar-ui.xml</file>
 
-    <file alias="icons/knob.png">knob.png</file>
     <file alias="icons/thumbnail_frame.png">thumbnail_frame.png</file>
 
     <file>nemo-style-fallback.css</file>

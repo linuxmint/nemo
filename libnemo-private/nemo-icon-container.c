@@ -102,8 +102,6 @@ static void          preview_selected_items                         (NemoIconCon
 static void          activate_selected_items                        (NemoIconContainer *container);
 static void          activate_selected_items_alternate              (NemoIconContainer *container,
 								     NemoIcon          *icon);
-static void          compute_stretch                                (StretchState          *start,
-								     StretchState          *current);
 static NemoIcon *get_first_selected_icon                        (NemoIconContainer *container);
 static NemoIcon *get_nth_selected_icon                          (NemoIconContainer *container,
 								     int                    index);
@@ -182,8 +180,6 @@ enum {
 	STORE_LAYOUT_TIMESTAMP,
 	ICON_RENAME_STARTED,
 	ICON_RENAME_ENDED,
-	ICON_STRETCH_STARTED,
-	ICON_STRETCH_ENDED,
 	LAYOUT_CHANGED,
 	MOVE_COPY_ITEMS,
 	HANDLE_NETSCAPE_URL,
@@ -275,62 +271,6 @@ nemo_icon_container_icon_is_positioned (const NemoIcon *icon)
 }
 
 static void
-icon_get_size (NemoIconContainer *container,
-	       NemoIcon *icon,
-	       guint *size)
-{
-	if (size != NULL) {
-		*size = MAX (nemo_get_icon_size_for_zoom_level (container->details->zoom_level)
-			       * icon->scale, NEMO_ICON_SIZE_SMALLEST);
-	}
-}
-
-/* The icon_set_size function is used by the stretching user
- * interface, which currently stretches in a way that keeps the aspect
- * ratio. Later we might have a stretching interface that stretches Y
- * separate from X and we will change this around.
- */
-static void
-icon_set_size (NemoIconContainer *container,
-	       NemoIcon *icon,
-	       guint icon_size,
-	       gboolean snap,
-	       gboolean update_position)
-{
-	guint old_size;
-	double scale;
-
-	icon_get_size (container, icon, &old_size);
-	if (icon_size == old_size) {
-		return;
-	}
-
-	scale = (double) icon_size /
-		nemo_get_icon_size_for_zoom_level
-		(container->details->zoom_level);
-	nemo_icon_container_move_icon (container, icon,
-					   icon->x, icon->y,
-					   scale, FALSE,
-					   snap, update_position);
-}
-
-static void
-emit_stretch_started (NemoIconContainer *container, NemoIcon *icon)
-{
-	g_signal_emit (container,
-			 signals[ICON_STRETCH_STARTED], 0,
-			 icon->data);
-}
-
-static void
-emit_stretch_ended (NemoIconContainer *container, NemoIcon *icon)
-{
-	g_signal_emit (container,
-			 signals[ICON_STRETCH_ENDED], 0,
-			 icon->data);
-}
-
-static void
 icon_toggle_selected (NemoIconContainer *container,
 		      NemoIcon *icon)
 {
@@ -340,24 +280,6 @@ icon_toggle_selected (NemoIconContainer *container,
 	eel_canvas_item_set (EEL_CANVAS_ITEM (icon->item),
 			     "highlighted_for_selection", (gboolean) icon->is_selected,
 			     NULL);
-
-	/* If the icon is deselected, then get rid of the stretch handles.
-	 * No harm in doing the same if the item is newly selected.
-	 */
-	if (icon == container->details->stretch_icon) {
-		container->details->stretch_icon = NULL;
-		nemo_icon_canvas_item_set_show_stretch_handles (icon->item, FALSE);
-		/* snap the icon if necessary */
-		if (container->details->keep_aligned) {
-			nemo_icon_container_move_icon (container,
-							   icon,
-							   icon->x, icon->y,
-							   icon->scale,
-							   FALSE, TRUE, TRUE);
-		}
-
-		emit_stretch_ended (container, icon);
-	}
 
 	/* Raise each newly-selected icon to the front as it is selected. */
 	if (icon->is_selected) {
@@ -1004,13 +926,7 @@ redo_layout_internal (NemoIconContainer *container)
         NEMO_ICON_CONTAINER_GET_CLASS (container)->finish_adding_new_icons (container);
     }
 
-	/* Don't do any re-laying-out during stretching. Later we
-	 * might add smart logic that does this and leaves room for
-	 * the stretched icon, but if we do it we want it to be fast
-	 * and only re-lay-out when it's really needed.
-	 */
-
-    if (container->details->auto_layout && container->details->drag_state != DRAG_STATE_STRETCH) {
+    if (container->details->auto_layout) {
         if (container->details->needs_resort) {
             nemo_icon_container_resort (container);
             container->details->needs_resort = FALSE;
@@ -2756,11 +2672,6 @@ destroy (GtkWidget *object)
 		container->details->idle_id = 0;
 	}
 
-	if (container->details->stretch_idle_id != 0) {
-		g_source_remove (container->details->stretch_idle_id);
-		container->details->stretch_idle_id = 0;
-	}
-
         if (container->details->align_idle_id != 0) {
 		g_source_remove (container->details->align_idle_id);
 		container->details->align_idle_id = 0;
@@ -3328,237 +3239,11 @@ clear_drag_state (NemoIconContainer *container)
 }
 
 static gboolean
-start_stretching (NemoIconContainer *container)
-{
-	NemoIconContainerDetails *details;
-	NemoIcon *icon;
-	GtkWidget *toplevel;
-	GtkCornerType corner;
-	GdkCursor *cursor;
-
-	details = container->details;
-	icon = details->stretch_icon;
-
-	/* Check if we hit the stretch handles. */
-	if (!nemo_icon_canvas_item_hit_test_stretch_handles (icon->item,
-								 details->drag_x, details->drag_y,
-								 &corner)) {
-		return FALSE;
-	}
-
-	switch (corner) {
-	case GTK_CORNER_TOP_LEFT:
-		cursor = gdk_cursor_new (GDK_TOP_LEFT_CORNER);
-		break;
-	case GTK_CORNER_BOTTOM_LEFT:
-		cursor = gdk_cursor_new (GDK_BOTTOM_LEFT_CORNER);
-		break;
-	case GTK_CORNER_TOP_RIGHT:
-		cursor = gdk_cursor_new (GDK_TOP_RIGHT_CORNER);
-		break;
-	case GTK_CORNER_BOTTOM_RIGHT:
-		cursor = gdk_cursor_new (GDK_BOTTOM_RIGHT_CORNER);
-		break;
-	default:
-		cursor = NULL;
-		break;
-	}
-	/* Set up the dragging. */
-	details->drag_state = DRAG_STATE_STRETCH;
-	eel_canvas_w2c (EEL_CANVAS (container),
-			  details->drag_x,
-			  details->drag_y,
-			  &details->stretch_start.pointer_x,
-			  &details->stretch_start.pointer_y);
-	eel_canvas_w2c (EEL_CANVAS (container),
-			  icon->x, icon->y,
-			  &details->stretch_start.icon_x,
-			  &details->stretch_start.icon_y);
-	icon_get_size (container, icon,
-		       &details->stretch_start.icon_size);
-
-	eel_canvas_item_grab (EEL_CANVAS_ITEM (icon->item),
-				(GDK_POINTER_MOTION_MASK
-				 | GDK_BUTTON_RELEASE_MASK),
-				cursor,
-				GDK_CURRENT_TIME);
-	if (cursor)
-		g_object_unref (cursor);
-
-	/* Ensure the window itself is focused.. */
-	toplevel = gtk_widget_get_toplevel (GTK_WIDGET (container));
-	if (toplevel != NULL && gtk_widget_get_realized (toplevel)) {
-		gdk_window_focus (gtk_widget_get_window (toplevel), GDK_CURRENT_TIME);
-	}
-
-	return TRUE;
-}
-
-static gboolean
-update_stretch_at_idle (NemoIconContainer *container)
-{
-	NemoIconContainerDetails *details;
-	NemoIcon *icon;
-	double world_x, world_y;
-	StretchState stretch_state;
-
-	details = container->details;
-	icon = details->stretch_icon;
-
-	if (icon == NULL) {
-		container->details->stretch_idle_id = 0;
-		return FALSE;
-	}
-
-	eel_canvas_w2c (EEL_CANVAS (container),
-			  details->world_x, details->world_y,
-			  &stretch_state.pointer_x, &stretch_state.pointer_y);
-
-	compute_stretch (&details->stretch_start,
-			 &stretch_state);
-
-	eel_canvas_c2w (EEL_CANVAS (container),
-			  stretch_state.icon_x, stretch_state.icon_y,
-			  &world_x, &world_y);
-
-	nemo_icon_container_icon_set_position (container, icon, world_x, world_y);
-	icon_set_size (container, icon, stretch_state.icon_size, FALSE, FALSE);
-
-	container->details->stretch_idle_id = 0;
-
-	return FALSE;
-}
-
-static void
-continue_stretching (NemoIconContainer *container,
-		     double world_x, double world_y)
-{
-
-	g_return_if_fail (NEMO_IS_ICON_CONTAINER (container));
-
-	container->details->world_x = world_x;
-	container->details->world_y = world_y;
-
-	if (container->details->stretch_idle_id == 0) {
-		container->details->stretch_idle_id = g_idle_add ((GSourceFunc) update_stretch_at_idle, container);
-	}
-}
-
-static gboolean
-keyboard_stretching (NemoIconContainer *container,
-		     GdkEventKey           *event)
-{
-	NemoIcon *icon;
-	guint size;
-
-	icon = container->details->stretch_icon;
-
-	if (icon == NULL || !icon->is_selected) {
-		return FALSE;
-	}
-
-	icon_get_size (container, icon, &size);
-
-	switch (event->keyval) {
-	case GDK_KEY_equal:
-	case GDK_KEY_plus:
-	case GDK_KEY_KP_Add:
-		icon_set_size (container, icon, size + 5, FALSE, FALSE);
-		break;
-	case GDK_KEY_minus:
-	case GDK_KEY_KP_Subtract:
-		icon_set_size (container, icon, size - 5, FALSE, FALSE);
-		break;
-	case GDK_KEY_0:
-	case GDK_KEY_KP_0:
-		nemo_icon_container_move_icon (container, icon,
-						   icon->x, icon->y,
-						   1.0,
-						   FALSE, TRUE, TRUE);
-		break;
-    default:
-        break;
-	}
-
-	return TRUE;
-}
-
-static void
-ungrab_stretch_icon (NemoIconContainer *container)
-{
-	eel_canvas_item_ungrab (EEL_CANVAS_ITEM (container->details->stretch_icon->item),
-				  GDK_CURRENT_TIME);
-}
-
-static void
-end_stretching (NemoIconContainer *container,
-		double world_x, double world_y)
-{
-	NemoIconPosition position;
-	NemoIcon *icon;
-
-	continue_stretching (container, world_x, world_y);
-	ungrab_stretch_icon (container);
-
-	/* now that we're done stretching, update the icon's position */
-
-	icon = container->details->drag_icon;
-	if (nemo_icon_container_is_layout_rtl (container)) {
-		position.x = icon->saved_ltr_x = nemo_icon_container_get_mirror_x_position (container, icon, icon->x);
-	} else {
-		position.x = icon->x;
-	}
-	position.y = icon->y;
-	position.scale = icon->scale;
-	g_signal_emit (container,
-			 signals[ICON_POSITION_CHANGED], 0,
-			 icon->data, &position);
-
-	clear_drag_state (container);
-	nemo_icon_container_redo_layout (container);
-}
-
-static gboolean
-undo_stretching (NemoIconContainer *container)
-{
-	NemoIcon *stretched_icon;
-
-	stretched_icon = container->details->stretch_icon;
-
-	if (stretched_icon == NULL) {
-		return FALSE;
-	}
-
-	if (container->details->drag_state == DRAG_STATE_STRETCH) {
-		ungrab_stretch_icon (container);
-		clear_drag_state (container);
-	}
-	nemo_icon_canvas_item_set_show_stretch_handles
-		(stretched_icon->item, FALSE);
-
-	nemo_icon_container_icon_set_position (container, stretched_icon,
-			   container->details->stretch_initial_x,
-			   container->details->stretch_initial_y);
-	icon_set_size (container,
-		       stretched_icon,
-		       container->details->stretch_initial_size,
-		       TRUE,
-		       TRUE);
-
-	container->details->stretch_icon = NULL;
-	emit_stretch_ended (container, stretched_icon);
-	nemo_icon_container_redo_layout (container);
-
-	return TRUE;
-}
-
-static gboolean
 button_release_event (GtkWidget *widget,
 		      GdkEventButton *event)
 {
 	NemoIconContainer *container;
 	NemoIconContainerDetails *details;
-	double world_x, world_y;
 
 	container = NEMO_ICON_CONTAINER (widget);
 	details = container->details;
@@ -3581,11 +3266,6 @@ button_release_event (GtkWidget *widget,
 				nemo_icon_dnd_end_drag (container);
 				DEBUG ("Ending drag from icon container");
 			}
-			break;
-		case DRAG_STATE_STRETCH:
-			eel_canvas_window_to_world
-				(EEL_CANVAS (container), event->x, event->y, &world_x, &world_y);
-			end_stretching (container, world_x, world_y);
 			break;
         case DRAG_STATE_INITIAL:
 		default:
@@ -3658,11 +3338,6 @@ motion_notify_event (GtkWidget *widget,
 							      canvas_y);
 				DEBUG ("Beginning drag from icon container");
 			}
-			break;
-		case DRAG_STATE_STRETCH:
-			eel_canvas_window_to_world
-				(EEL_CANVAS (container), event->x, event->y, &world_x, &world_y);
-			continue_stretching (container, world_x, world_y);
 			break;
         case DRAG_STATE_INITIAL:
 		default:
@@ -4344,20 +4019,6 @@ key_press_event (GtkWidget *widget,
 
 			handled = TRUE;
 			break;
- 		case GDK_KEY_Escape:
-			handled = undo_stretching (container);
-			break;
- 		case GDK_KEY_plus:
- 		case GDK_KEY_minus:
- 		case GDK_KEY_equal:
- 		case GDK_KEY_KP_Add:
- 		case GDK_KEY_KP_Subtract:
- 		case GDK_KEY_0:
- 		case GDK_KEY_KP_0:
-			if (event->state & GDK_CONTROL_MASK) {
-				handled = keyboard_stretching (container, event);
-			}
-			break;
 		case GDK_KEY_F10:
 			/* handle Ctrl+F10 because we want to display the
 			 * background popup even if something is selected.
@@ -4703,26 +4364,6 @@ nemo_icon_container_class_init (NemoIconContainerClass *class)
 		                g_cclosure_marshal_generic,
 		                G_TYPE_NONE, 2,
 				G_TYPE_POINTER,
-				G_TYPE_POINTER);
-	signals[ICON_STRETCH_STARTED]
-		= g_signal_new ("icon_stretch_started",
-		                G_TYPE_FROM_CLASS (class),
-		                G_SIGNAL_RUN_LAST,
-		                G_STRUCT_OFFSET (NemoIconContainerClass,
-						 icon_stretch_started),
-		                NULL, NULL,
-		                g_cclosure_marshal_VOID__POINTER,
-		                G_TYPE_NONE, 1,
-				G_TYPE_POINTER);
-	signals[ICON_STRETCH_ENDED]
-		= g_signal_new ("icon_stretch_ended",
-		                G_TYPE_FROM_CLASS (class),
-		                G_SIGNAL_RUN_LAST,
-		                G_STRUCT_OFFSET (NemoIconContainerClass,
-						     icon_stretch_ended),
-		                NULL, NULL,
-		                g_cclosure_marshal_VOID__POINTER,
-		                G_TYPE_NONE, 1,
 				G_TYPE_POINTER);
 	signals[ICON_RENAME_STARTED]
 		= g_signal_new ("icon_rename_started",
@@ -5233,15 +4874,6 @@ handle_icon_button_press (NemoIconContainer *container,
 		details->drag_y = event->y;
 		details->drag_state = DRAG_STATE_MOVE_OR_COPY;
 		details->drag_started = FALSE;
-
-		/* Check to see if this is a click on the stretch handles.
-		 * If so, it won't modify the selection.
-		 */
-		if (icon == container->details->stretch_icon) {
-			if (start_stretching (container)) {
-				return TRUE;
-			}
-		}
 	}
 
 	/* Modify the selection as appropriate. Selection is modified
@@ -5352,7 +4984,6 @@ nemo_icon_container_clear (NemoIconContainer *container)
 	clear_keyboard_rubberband_start (container);
 	unschedule_keyboard_icon_reveal (container);
 	set_pending_icon_to_reveal (container, NULL);
-	details->stretch_icon = NULL;
 	details->drop_target = NULL;
 
     details->ok_to_load_deferred_attrs = FALSE;
@@ -5593,9 +5224,6 @@ icon_destroy (NemoIconContainer *container,
 	}
 	if (details->pending_icon_to_reveal == icon) {
 		set_pending_icon_to_reveal (container, NULL);
-	}
-	if (details->stretch_icon == icon) {
-		details->stretch_icon = NULL;
 	}
 
 	icon_free (icon);
@@ -6512,150 +6140,6 @@ static gboolean
 has_selection (NemoIconContainer *container)
 {
         return get_nth_selected_icon (container, 1) != NULL;
-}
-
-/**
- * nemo_icon_container_show_stretch_handles:
- * @container: An icon container widget.
- *
- * Makes stretch handles visible on the first selected icon.
- **/
-void
-nemo_icon_container_show_stretch_handles (NemoIconContainer *container)
-{
-	NemoIconContainerDetails *details;
-	NemoIcon *icon;
-	guint initial_size;
-
-	icon = get_first_selected_icon (container);
-	if (icon == NULL) {
-		return;
-	}
-
-	/* Check if it already has stretch handles. */
-	details = container->details;
-	if (details->stretch_icon == icon) {
-		return;
-	}
-
-	/* Get rid of the existing stretch handles and put them on the new icon. */
-	if (details->stretch_icon != NULL) {
-		nemo_icon_canvas_item_set_show_stretch_handles
-			(details->stretch_icon->item, FALSE);
-		ungrab_stretch_icon (container);
-		emit_stretch_ended (container, details->stretch_icon);
-	}
-	nemo_icon_canvas_item_set_show_stretch_handles (icon->item, TRUE);
-	details->stretch_icon = icon;
-
-	icon_get_size (container, icon, &initial_size);
-
-	/* only need to keep size in one dimension, since they are constrained to be the same */
-	container->details->stretch_initial_x = icon->x;
-	container->details->stretch_initial_y = icon->y;
-	container->details->stretch_initial_size = initial_size;
-
-	emit_stretch_started (container, icon);
-}
-
-/**
- * nemo_icon_container_has_stretch_handles
- * @container: An icon container widget.
- *
- * Returns true if the first selected item has stretch handles.
- **/
-gboolean
-nemo_icon_container_has_stretch_handles (NemoIconContainer *container)
-{
-	NemoIcon *icon;
-
-	icon = get_first_selected_icon (container);
-	if (icon == NULL) {
-		return FALSE;
-	}
-
-	return icon == container->details->stretch_icon;
-}
-
-/**
- * nemo_icon_container_is_stretched
- * @container: An icon container widget.
- *
- * Returns true if the any selected item is stretched to a size other than 1.0.
- **/
-gboolean
-nemo_icon_container_is_stretched (NemoIconContainer *container)
-{
-	GList *p;
-	NemoIcon *icon;
-
-	for (p = container->details->icons; p != NULL; p = p->next) {
-		icon = p->data;
-		if (icon->is_selected && icon->scale != 1.0) {
-			return TRUE;
-		}
-	}
-	return FALSE;
-}
-
-/**
- * nemo_icon_container_unstretch
- * @container: An icon container widget.
- *
- * Gets rid of any icon stretching.
- **/
-void
-nemo_icon_container_unstretch (NemoIconContainer *container)
-{
-	GList *p;
-	NemoIcon *icon;
-
-	for (p = container->details->icons; p != NULL; p = p->next) {
-		icon = p->data;
-		if (icon->is_selected) {
-			nemo_icon_container_move_icon (container, icon,
-							   icon->x, icon->y,
-							   1.0,
-							   FALSE, TRUE, TRUE);
-		}
-	}
-}
-
-static void
-compute_stretch (StretchState *start,
-		 StretchState *current)
-{
-	gboolean right, bottom;
-	int x_stretch, y_stretch;
-
-	/* FIXME bugzilla.gnome.org 45390: This doesn't correspond to
-         * the way the handles are drawn.
-	 */
-	/* Figure out which handle we are dragging. */
-	right = start->pointer_x > start->icon_x + (int) start->icon_size / 2;
-	bottom = start->pointer_y > start->icon_y + (int) start->icon_size / 2;
-
-	/* Figure out how big we should stretch. */
-	x_stretch = start->pointer_x - current->pointer_x;
-	y_stretch = start->pointer_y - current->pointer_y;
-	if (right) {
-		x_stretch = - x_stretch;
-	}
-	if (bottom) {
-		y_stretch = - y_stretch;
-	}
-	current->icon_size = MAX ((int) start->icon_size + MIN (x_stretch, y_stretch),
-				  (int) NEMO_ICON_SIZE_SMALLEST);
-
-	/* Figure out where the corner of the icon should be. */
-	current->icon_x = start->icon_x;
-	if (!right) {
-		current->icon_x += start->icon_size - current->icon_size;
-	}
-	current->icon_y = start->icon_y;
-	if (!bottom) {
-		current->icon_y += start->icon_size - current->icon_size;
-	}
 }
 
 char *
@@ -8314,38 +7798,3 @@ nemo_icon_container_set_ok_to_load_deferred_attrs (NemoIconContainer *container,
     }
 }
 
-#if ! defined (NEMO_OMIT_SELF_CHECK)
-
-static char *
-check_compute_stretch (int icon_x, int icon_y, int icon_size,
-               int start_pointer_x, int start_pointer_y,
-               int end_pointer_x, int end_pointer_y)
-{
-    StretchState start, current;
-
-    start.icon_x = icon_x;
-    start.icon_y = icon_y;
-    start.icon_size = icon_size;
-    start.pointer_x = start_pointer_x;
-    start.pointer_y = start_pointer_y;
-    current.pointer_x = end_pointer_x;
-    current.pointer_y = end_pointer_y;
-
-    compute_stretch (&start, &current);
-
-    return g_strdup_printf ("%d,%d:%d",
-                current.icon_x,
-                current.icon_y,
-                current.icon_size);
-}
-
-void
-nemo_self_check_icon_container (void)
-{
-    EEL_CHECK_STRING_RESULT (check_compute_stretch (0, 0, 16, 0, 0, 0, 0), "0,0:16");
-    EEL_CHECK_STRING_RESULT (check_compute_stretch (0, 0, 16, 16, 16, 17, 17), "0,0:17");
-    EEL_CHECK_STRING_RESULT (check_compute_stretch (0, 0, 16, 16, 16, 17, 16), "0,0:16");
-    EEL_CHECK_STRING_RESULT (check_compute_stretch (100, 100, 64, 105, 105, 40, 40), "35,35:129");
-}
-
-#endif /* ! NEMO_OMIT_SELF_CHECK */

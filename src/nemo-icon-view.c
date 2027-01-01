@@ -1937,9 +1937,7 @@ nemo_icon_view_react_to_icon_change_idle_callback (gpointer data)
         icon_view = NEMO_ICON_VIEW (data);
         icon_view->details->react_to_icon_change_idle_id = 0;
 
-	/* Rebuild the menus since some of them (e.g. Restore Stretched Icons)
-	 * may be different now.
-	 */
+	/* Rebuild the menus since some of them may be different now. */
 	nemo_view_update_menus (NEMO_VIEW (icon_view));
 
         /* Don't call this again (unless rescheduled) */
@@ -1952,19 +1950,11 @@ icon_position_changed_callback (NemoIconContainer *container,
 				const NemoIconPosition *position,
 				NemoIconView *icon_view)
 {
-	char scale_string[G_ASCII_DTOSTR_BUF_SIZE];
-
 	g_assert (NEMO_IS_ICON_VIEW (icon_view));
 	g_assert (container == get_icon_container (icon_view));
 	g_assert (NEMO_IS_FILE (file));
 
-	/* Schedule updating menus for the next idle. Doing it directly here
-	 * noticeably slows down icon stretching.  The other work here to
-	 * store the icon position and scale does not seem to noticeably
-	 * slow down icon stretching. It would be trickier to move to an
-	 * idle call, because we'd have to keep track of potentially multiple
-	 * sets of file/geometry info.
-	 */
+	/* Schedule updating menus for the next idle. */
 	if (nemo_view_get_active (NEMO_VIEW (icon_view)) &&
 	    icon_view->details->react_to_icon_change_idle_id == 0) {
                 icon_view->details->react_to_icon_change_idle_id
@@ -1978,11 +1968,7 @@ icon_position_changed_callback (NemoIconContainer *container,
         nemo_file_set_monitor_number (file, position->monitor);
 	}
 
-	g_ascii_dtostr (scale_string, sizeof (scale_string), position->scale);
-
     sync_directory_monitor_number (icon_view, file);
-
-	nemo_file_set_metadata (file, NEMO_METADATA_KEY_ICON_SCALE, "1.0", scale_string);
 }
 
 /* Attempt to change the filename to the new text.  Notify user if operation fails. */
@@ -2469,12 +2455,6 @@ create_icon_container (NemoIconView *icon_view)
 				 G_CALLBACK (icon_rename_started_cb), icon_view, 0);
 	g_signal_connect_object (icon_container, "icon_rename_ended",
 				 G_CALLBACK (icon_rename_ended_cb), icon_view, 0);
-	g_signal_connect_object (icon_container, "icon_stretch_started",
-				 G_CALLBACK (nemo_view_update_menus), icon_view,
-				 G_CONNECT_SWAPPED);
-	g_signal_connect_object (icon_container, "icon_stretch_ended",
-				 G_CALLBACK (nemo_view_update_menus), icon_view,
-				 G_CONNECT_SWAPPED);
 
 	g_signal_connect_object (icon_container, "get_stored_layout_timestamp",
 				 G_CALLBACK (get_stored_layout_timestamp), icon_view, 0);

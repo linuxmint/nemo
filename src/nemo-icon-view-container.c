@@ -545,7 +545,6 @@ get_stored_icon_position (NemoIconContainer *container,
                           NemoIconPosition  *position)
 {
     GdkPoint point;
-    char *scale_string;
     NemoIconView *icon_view;
     NemoFile *file;
 
@@ -566,22 +565,7 @@ get_stored_icon_position (NemoIconContainer *container,
     position->x = point.x;
     position->y = point.y;
 
-    /* If it is the desktop directory, maybe the gnome-libs metadata has information about it */
-
-    /* Disable scaling if not on the desktop */
-    if (nemo_icon_container_get_is_desktop (container)) {
-        /* Get the scale of the icon from the metadata. */
-        scale_string = nemo_file_get_metadata
-            (file, NEMO_METADATA_KEY_ICON_SCALE, "1");
-        position->scale = g_ascii_strtod (scale_string, NULL);
-        if (errno != 0) {
-            position->scale = 1.0;
-        }
-
-        g_free (scale_string);
-    } else {
-        position->scale = 1.0;
-    }
+    position->scale = 1.0;
 
     return position->x > ICON_UNPOSITIONED_VALUE;
 }
