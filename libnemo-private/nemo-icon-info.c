@@ -353,7 +353,8 @@ nemo_icon_info_lookup_emblemed (NemoEmblemedIcon *emblemed_icon,
     base_w = gdk_pixbuf_get_width (base_pixbuf);
     base_h = gdk_pixbuf_get_height (base_pixbuf);
 
-    emblems = nemo_emblemed_icon_get_emblems (emblemed_icon);
+    /* GTK gave the first corner to the emblem added last */
+    emblems = g_list_reverse (g_list_copy (nemo_emblemed_icon_get_emblems (emblemed_icon)));
 
     for (l = emblems; l != NULL; l = l->next) {
         NemoEmblem *emblem = NEMO_EMBLEM (l->data);
@@ -468,6 +469,8 @@ nemo_icon_info_lookup_emblemed (NemoEmblemedIcon *emblemed_icon,
 
         g_object_unref (emblem_pixbuf);
     }
+
+    g_list_free (emblems);
 
     NemoIconInfo *icon_info = nemo_icon_info_new_for_pixbuf (result_pixbuf, scale);
     g_object_unref (result_pixbuf);
