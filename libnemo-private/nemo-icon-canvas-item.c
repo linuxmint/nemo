@@ -2447,32 +2447,14 @@ static int
 nemo_icon_canvas_item_accessible_get_index_in_parent (AtkObject *accessible)
 {
 	NemoIconCanvasItem *item;
-	NemoIconContainer *container;
-	GList *l;
-	NemoIcon *icon;
-	int i;
 
 	item = NEMO_ICON_CANVAS_ITEM (atk_gobject_accessible_get_object (ATK_GOBJECT_ACCESSIBLE (accessible)));
 	if (!item) {
 		return -1;
 	}
 
-	container = NEMO_ICON_CONTAINER (EEL_CANVAS_ITEM (item)->canvas);
-
-	l = container->details->icons;
-	i = 0;
-	while (l) {
-		icon = l->data;
-
-		if (icon->item == item) {
-			return i;
-		}
-
-		i++;
-		l = l->next;
-	}
-
-	return -1;
+	return nemo_icon_container_get_icon_index (NEMO_ICON_CONTAINER (EEL_CANVAS_ITEM (item)->canvas),
+						   item->user_data);
 }
 
 static const gchar *
@@ -2812,8 +2794,10 @@ nemo_icon_canvas_item_accessible_ref_state_set (AtkObject *accessible)
 	container = NEMO_ICON_CONTAINER (EEL_CANVAS_ITEM (item)->canvas);
 	if (item->details->is_highlighted_as_keyboard_focus) {
 		atk_state_set_add_state (state_set, ATK_STATE_FOCUSED);
-	} else if (!container->details->keyboard_focus) {
-
+	} else if (!container->details->keyboard_focus &&
+		   ((NemoIcon *) item->user_data)->is_selected) {
+		/* Only a selected icon can be the single selected one, so don't
+		 * search the list for all the others. */
 		one_item_selected = FALSE;
 		l = container->details->icons;
 		while (l) {

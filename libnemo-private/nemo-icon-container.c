@@ -5416,6 +5416,7 @@ nemo_icon_container_clear (NemoIconContainer *container)
 	}
 	g_list_free (details->icons);
 	details->icons = NULL;
+	nemo_icon_container_icons_changed (container);
 	g_list_free (details->new_icons);
 	details->new_icons = NULL;
 
@@ -5615,6 +5616,8 @@ icon_destroy (NemoIconContainer *container,
 	icon_to_focus = (item != NULL) ? item->data : NULL;
 
 	details->icons = g_list_remove (details->icons, icon);
+	icon->index = -1;
+	nemo_icon_container_icons_changed (container);
 	details->new_icons = g_list_remove (details->new_icons, icon);
 	g_hash_table_remove (details->icon_set, icon->data);
 
@@ -5958,6 +5961,7 @@ nemo_icon_container_add (NemoIconContainer *container,
 	 */
 	icon->has_lazy_position = is_old_or_unknown_icon_data (container, data);
 	icon->scale = 1.0;
+	icon->index = -1;
  	icon->item = NEMO_ICON_CANVAS_ITEM
 		(eel_canvas_item_new (EEL_CANVAS_GROUP (EEL_CANVAS (container)->root),
 				      nemo_icon_canvas_item_get_type (),
@@ -5974,6 +5978,7 @@ nemo_icon_container_add (NemoIconContainer *container,
 
 	/* Put it on both lists. */
 	details->icons = g_list_prepend (details->icons, icon);
+	nemo_icon_container_icons_changed (container);
 	details->new_icons = g_list_prepend (details->new_icons, icon);
 
 	g_hash_table_insert (details->icon_set, data, icon);
@@ -7726,7 +7731,7 @@ nemo_icon_container_accessible_icon_added_cb (NemoIconContainer *container,
 		atk_parent = ATK_OBJECT (data);
 		atk_child = atk_gobject_accessible_for_object
 			(G_OBJECT (icon->item));
-		index = g_list_index (container->details->icons, icon);
+		index = nemo_icon_container_get_icon_index (container, icon);
 
 		g_signal_emit_by_name (atk_parent, "children_changed::add",
 				       index, atk_child, NULL);
@@ -8264,6 +8269,7 @@ nemo_icon_container_sort_icons (NemoIconContainer *container,
     g_assert (klass->compare_icons != NULL);
 
     *icons = g_list_sort_with_data (*icons, compare_icons, container);
+    nemo_icon_container_icons_changed (container);
 }
 
 void
@@ -8281,6 +8287,31 @@ nemo_icon_container_icon_raise (NemoIconContainer *container, NemoIcon *icon)
     band = container->details->rubberband_info.selection_rectangle;
 
     eel_canvas_item_send_behind (item, band);
+}
+
+void
+nemo_icon_container_icons_changed (NemoIconContainer *container)
+{
+	container->details->icon_indexes_valid = FALSE;
+}
+
+/* Accessibility asks every icon for its position. Number all icons in one pass
+ * when the list has changed, instead of searching the list for each of them. */
+int
+nemo_icon_container_get_icon_index (NemoIconContainer *container,
+				    NemoIcon          *icon)
+{
+	GList *l;
+	int i;
+
+	if (!container->details->icon_indexes_valid) {
+		for (l = container->details->icons, i = 0; l != NULL; l = l->next, i++) {
+			((NemoIcon *) l->data)->index = i;
+		}
+		container->details->icon_indexes_valid = TRUE;
+	}
+
+	return icon->index;
 }
 
 void

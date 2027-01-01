@@ -72,6 +72,10 @@ typedef struct {
 	eel_boolean_bit has_lazy_position : 1;
 
     eel_boolean_bit ok_to_show_thumb : 1;
+
+	/* Position in the container's list of icons. Only read this through
+	 * nemo_icon_container_get_icon_index (). */
+	int index;
 } NemoIcon;
 
 #endif /* NEMO_ICON_CONTAINER_PRIVATE_H */
