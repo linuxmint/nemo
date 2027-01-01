@@ -307,8 +307,8 @@ nemo_emblem_size_get_ratio (NemoEmblemSize size)
 static NemoEmblemPosition
 auto_position_order[] = {
     NEMO_EMBLEM_POSITION_LOWER_RIGHT,
-    NEMO_EMBLEM_POSITION_LOWER_LEFT,
     NEMO_EMBLEM_POSITION_UPPER_RIGHT,
+    NEMO_EMBLEM_POSITION_LOWER_LEFT,
     NEMO_EMBLEM_POSITION_UPPER_LEFT,
 };
 

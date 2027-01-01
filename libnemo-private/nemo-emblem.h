@@ -28,7 +28,7 @@ typedef enum {
 } NemoEmblemSize;
 
 typedef enum {
-    NEMO_EMBLEM_POSITION_DEFAULT,     /* auto-assign: cycles LR -> LL -> UR -> UL */
+    NEMO_EMBLEM_POSITION_DEFAULT,     /* auto-assign: cycles LR -> UR -> LL -> UL */
     NEMO_EMBLEM_POSITION_UPPER_LEFT,
     NEMO_EMBLEM_POSITION_UPPER_RIGHT,
     NEMO_EMBLEM_POSITION_LOWER_LEFT,
