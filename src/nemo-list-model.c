@@ -68,6 +68,7 @@ struct NemoListModelDetails {
 	GHashTable *top_reverse_map;	   /* map from files in top dir to GSequenceIter's */
 
     NemoDirectory *view_dir;
+    NemoFile *view_file;
 
 	int stamp;
 
@@ -296,7 +297,7 @@ nemo_list_model_get_value (GtkTreeModel *tree_model, GtkTreeIter *iter, int colu
 
 	file_entry = g_sequence_get (iter->user_data);
 	file = file_entry->file;
-    parent_file = file_entry->parent ? file_entry->parent->file : NULL;
+    parent_file = file_entry->parent ? file_entry->parent->file : model->details->view_file;
 
 	switch (column) {
 	case NEMO_LIST_MODEL_FILE_COLUMN:
@@ -1704,6 +1705,8 @@ nemo_list_model_finalize (GObject *object)
 		model->details->highlight_files = NULL;
 	}
 
+	nemo_file_unref (model->details->view_file);
+
 	g_free (model->details);
 
 	G_OBJECT_CLASS (nemo_list_model_parent_class)->finalize (object);
@@ -1940,6 +1943,9 @@ void
 nemo_list_model_set_view_directory (NemoListModel *model, NemoDirectory *dir)
 {
     model->details->view_dir = dir;
+
+    nemo_file_unref (model->details->view_file);
+    model->details->view_file = dir ? nemo_directory_get_corresponding_file (dir) : NULL;
 }
 
 void
