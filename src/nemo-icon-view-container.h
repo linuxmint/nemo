@@ -50,7 +50,6 @@ struct NemoIconViewContainer {
 	NemoIconContainer parent;
 
 	NemoIconView *view;
-	gboolean    sort_for_desktop;
 };
 
 struct NemoIconViewContainerClass {
@@ -59,11 +58,7 @@ struct NemoIconViewContainerClass {
 
 GType                  nemo_icon_view_container_get_type         (void);
 NemoIconContainer *nemo_icon_view_container_construct        (NemoIconViewContainer *icon_container,
-                                                              NemoIconView          *view,
-                                                              gboolean               is_desktop);
-NemoIconContainer *nemo_icon_view_container_new              (NemoIconView          *view,
-                                                              gboolean               is_desktop);
-void                   nemo_icon_view_container_set_sort_desktop (NemoIconViewContainer *container,
-								      gboolean         desktop);
+                                                              NemoIconView          *view);
+NemoIconContainer *nemo_icon_view_container_new              (NemoIconView          *view);
 
 #endif /* NEMO_ICON_VIEW_CONTAINER_H */

@@ -372,96 +372,6 @@ nemo_icon_view_container_get_icon_text (NemoIconContainer *container,
 	}
 }
 
-/* Sort as follows:
- *   0) computer link
- *   1) home link
- *   2) network link
- *   3) mount links
- *   4) trash link
- *   5) other
- */
-typedef enum {
-	SORT_COMPUTER_LINK,
-	SORT_HOME_LINK,
-	SORT_NETWORK_LINK,
-	SORT_MOUNT_LINK,
-	SORT_TRASH_LINK,
-	SORT_OTHER
-} SortCategory;
-
-static SortCategory
-get_sort_category (NemoFile *file)
-{
-	NemoDesktopLink *link;
-	SortCategory category;
-
-	category = SORT_OTHER;
-
-	if (NEMO_IS_DESKTOP_ICON_FILE (file)) {
-		link = nemo_desktop_icon_file_get_link (NEMO_DESKTOP_ICON_FILE (file));
-		if (link != NULL) {
-			switch (nemo_desktop_link_get_link_type (link)) {
-			case NEMO_DESKTOP_LINK_COMPUTER:
-				category = SORT_COMPUTER_LINK;
-				break;
-			case NEMO_DESKTOP_LINK_HOME:
-				category = SORT_HOME_LINK;
-				break;
-			case NEMO_DESKTOP_LINK_MOUNT:
-				category = SORT_MOUNT_LINK;
-				break;
-			case NEMO_DESKTOP_LINK_TRASH:
-				category = SORT_TRASH_LINK;
-				break;
-			case NEMO_DESKTOP_LINK_NETWORK:
-				category = SORT_NETWORK_LINK;
-				break;
-			default:
-				category = SORT_OTHER;
-				break;
-			}
-			g_object_unref (link);
-		}
-	}
-
-	return category;
-}
-
-static int
-fm_desktop_icon_container_icons_compare (NemoIconContainer *container,
-					 NemoIconData      *data_a,
-					 NemoIconData      *data_b)
-{
-	NemoFile *file_a;
-	NemoFile *file_b;
-	NemoView *directory_view;
-	SortCategory category_a, category_b;
-
-	file_a = (NemoFile *) data_a;
-	file_b = (NemoFile *) data_b;
-
-	directory_view = NEMO_VIEW (NEMO_ICON_VIEW_CONTAINER (container)->view);
-	g_return_val_if_fail (directory_view != NULL, 0);
-
-	category_a = get_sort_category (file_a);
-	category_b = get_sort_category (file_b);
-
-	if (category_a == category_b) {
-		return nemo_file_compare_for_sort
-			(file_a, file_b, NEMO_FILE_SORT_BY_DISPLAY_NAME,
-			 nemo_view_should_sort_directories_first (directory_view),
-			 nemo_view_should_sort_favorites_first (directory_view),
-			 FALSE,
-             NULL);
-	}
-
-	if (category_a < category_b) {
-		return -1;
-	} else {
-		return +1;
-	}
-}
-
 static int
 nemo_icon_view_container_compare_icons (NemoIconContainer *container,
 					    NemoIconData      *icon_a,
@@ -471,11 +381,6 @@ nemo_icon_view_container_compare_icons (NemoIconContainer *container,
 
 	icon_view = get_icon_view (container);
 	g_return_val_if_fail (icon_view != NULL, 0);
-
-	if (NEMO_ICON_VIEW_CONTAINER (container)->sort_for_desktop) {
-		return fm_desktop_icon_container_icons_compare
-			(container, icon_a, icon_b);
-	}
 
 	/* Type unsafe comparisons for performance */
 	return nemo_icon_view_compare_files (icon_view,
@@ -943,187 +848,6 @@ lay_down_icons_vertical (NemoIconContainer *container,
 }
 
 static void
-lay_down_icons_vertical_desktop (NemoIconContainer *container, GList *icons)
-{
-    GList *p, *placed_icons, *unplaced_icons;
-    int total, new_length, placed;
-    NemoIcon *icon;
-    int height, max_width, column_width, icon_width, icon_height;
-    int x, y, x1, x2, y1, y2;
-    EelDRect icon_rect;
-    GtkAllocation allocation;
-
-    /* Get container dimensions */
-    gtk_widget_get_allocation (GTK_WIDGET (container), &allocation);
-    height = nemo_icon_container_get_canvas_height (container, allocation);
-
-    /* Determine which icons have and have not been placed */
-    placed_icons = NULL;
-    unplaced_icons = NULL;
-
-    total = g_list_length (container->details->icons);
-    new_length = g_list_length (icons);
-    placed = total - new_length;
-    if (placed > 0) {
-        NemoPlacementGrid *grid;
-        /* Add only placed icons in list */
-        for (p = container->details->icons; p != NULL; p = p->next) {
-            icon = p->data;
-            if (nemo_icon_container_icon_is_positioned (icon)) {
-                nemo_icon_container_icon_set_position(container, icon, icon->saved_ltr_x, icon->y);
-                placed_icons = g_list_prepend (placed_icons, icon);
-            } else {
-                icon->x = 0;
-                icon->y = 0;
-                unplaced_icons = g_list_prepend (unplaced_icons, icon);
-            }
-        }
-        placed_icons = g_list_reverse (placed_icons);
-        unplaced_icons = g_list_reverse (unplaced_icons);
-
-        grid = nemo_placement_grid_new (container, FALSE);
-
-        if (grid) {
-            for (p = placed_icons; p != NULL; p = p->next) {
-                nemo_placement_grid_mark_icon
-                    (grid, (NemoIcon*)p->data);
-            }
-
-            /* Place unplaced icons in the best locations */
-            for (p = unplaced_icons; p != NULL; p = p->next) {
-                icon = p->data;
-
-                icon_rect = nemo_icon_canvas_item_get_icon_rectangle (icon->item);
-
-                /* Start the icon in the first column */
-                x = GET_VIEW_CONSTANT (container, desktop_pad_horizontal) + (GET_VIEW_CONSTANT (container, snap_size_x) / 2) - ((icon_rect.x1 - icon_rect.x0) / 2);
-                y = GET_VIEW_CONSTANT (container, desktop_pad_vertical) + GET_VIEW_CONSTANT (container, snap_size_y) - (icon_rect.y1 - icon_rect.y0);
-
-                find_empty_location (container,
-                             grid,
-                             icon,
-                             x, y,
-                             &x, &y);
-
-                nemo_icon_container_icon_set_position (container, icon, x, y);
-                icon->saved_ltr_x = x;
-                nemo_placement_grid_mark_icon (grid, icon);
-            }
-
-            nemo_placement_grid_free (grid);
-        }
-
-        g_list_free (placed_icons);
-        g_list_free (unplaced_icons);
-    } else {
-        /* There are no placed icons.  Just lay them down using our rules */
-        x = GET_VIEW_CONSTANT (container, desktop_pad_horizontal);
-
-        while (icons != NULL) {
-            int center_x;
-            int baseline;
-            int icon_height_for_bound_check;
-            gboolean should_snap;
-
-            should_snap = container->details->keep_aligned;
-
-
-            y = GET_VIEW_CONSTANT (container, desktop_pad_vertical);
-
-            max_width = 0;
-
-            /* Calculate max width for column */
-            for (p = icons; p != NULL; p = p->next) {
-                icon = p->data;
-
-                nemo_icon_container_icon_get_bounding_box (container, icon, &x1, &y1, &x2, &y2,
-                               BOUNDS_USAGE_FOR_LAYOUT);
-                icon_width = x2 - x1;
-                icon_height = y2 - y1;
-
-                nemo_icon_container_icon_get_bounding_box (container, icon, NULL, &y1, NULL, &y2,
-                               BOUNDS_USAGE_FOR_ENTIRE_ITEM);
-                icon_height_for_bound_check = y2 - y1;
-
-                if (should_snap) {
-                    /* Snap the baseline to a grid position */
-                    icon_rect = nemo_icon_canvas_item_get_icon_rectangle (icon->item);
-                    baseline = y + (icon_rect.y1 - icon_rect.y0);
-                    baseline = SNAP_CEIL_VERTICAL (baseline);
-                    y = baseline - (icon_rect.y1 - icon_rect.y0);
-                }
-
-                /* Check and see if we need to move to a new column */
-                if (y != GET_VIEW_CONSTANT (container, desktop_pad_vertical) && y + icon_height_for_bound_check > height) {
-                    break;
-                }
-
-                if (max_width < icon_width) {
-                    max_width = icon_width;
-                }
-
-                y += icon_height + GET_VIEW_CONSTANT (container, desktop_pad_vertical);
-            }
-
-            y = GET_VIEW_CONSTANT (container, desktop_pad_vertical);
-
-            center_x = x + max_width / 2;
-            column_width = max_width;
-            if (should_snap) {
-                /* Find the grid column to center on */
-                center_x = SNAP_CEIL_HORIZONTAL (center_x);
-                column_width = (center_x - x) + (max_width / 2);
-            }
-
-            /* Lay out column */
-            for (p = icons; p != NULL; p = p->next) {
-                icon = p->data;
-                nemo_icon_container_icon_get_bounding_box (container, icon, &x1, &y1, &x2, &y2,
-                               BOUNDS_USAGE_FOR_LAYOUT);
-                icon_height = y2 - y1;
-
-                nemo_icon_container_icon_get_bounding_box (container, icon, NULL, &y1, NULL, &y2,
-                               BOUNDS_USAGE_FOR_ENTIRE_ITEM);
-                icon_height_for_bound_check = y2 - y1;
-
-                icon_rect = nemo_icon_canvas_item_get_icon_rectangle (icon->item);
-
-                if (should_snap) {
-                    baseline = y + (icon_rect.y1 - icon_rect.y0);
-                    baseline = SNAP_CEIL_VERTICAL (baseline);
-                    y = baseline - (icon_rect.y1 - icon_rect.y0);
-                }
-
-                /* Check and see if we need to move to a new column */
-                if (y != GET_VIEW_CONSTANT (container, desktop_pad_vertical) && y > height - icon_height_for_bound_check &&
-                    /* Make sure we lay out at least one icon per column, to make progress */
-                    p != icons) {
-                    x += column_width + GET_VIEW_CONSTANT (container, desktop_pad_horizontal);
-                    break;
-                }
-
-                nemo_icon_container_icon_set_position (container, icon,
-                           center_x - (icon_rect.x1 - icon_rect.x0) / 2,
-                           y);
-
-                icon->saved_ltr_x = icon->x;
-                y += icon_height + GET_VIEW_CONSTANT (container, desktop_pad_vertical);
-            }
-            icons = p;
-        }
-    }
-
-    /* These modes are special. We freeze all of our positions
-     * after we do the layout.
-     */
-    /* FIXME bugzilla.gnome.org 42478:
-     * This should not be tied to the direction of layout.
-     * It should be a separate switch.
-     */
-    nemo_icon_container_freeze_icon_positions (container);
-}
-
-static void
 nemo_icon_view_container_lay_down_icons (NemoIconContainer *container, GList *icons, double start_y)
 {
     switch (container->details->layout_mode)
@@ -1135,11 +859,7 @@ nemo_icon_view_container_lay_down_icons (NemoIconContainer *container, GList *ic
 
     case NEMO_ICON_LAYOUT_T_B_L_R:
     case NEMO_ICON_LAYOUT_T_B_R_L:
-        if (nemo_icon_container_get_is_desktop (container)) {
-            lay_down_icons_vertical_desktop (container, icons);
-        } else {
-            lay_down_icons_vertical (container, icons, start_y);
-        }
+        lay_down_icons_vertical (container, icons, start_y);
         break;
 
     default:
@@ -1807,12 +1527,8 @@ nemo_icon_view_container_finish_adding_new_icons (NemoIconContainer *container)
         g_assert (!container->details->auto_layout);
 
         nemo_icon_container_sort_icons (container, &no_position_icons);
-        if (nemo_icon_container_get_is_desktop (container)) {
-            NEMO_ICON_CONTAINER_GET_CLASS (container)->lay_down_icons (container, no_position_icons, GET_VIEW_CONSTANT (container, container_pad_top));
-        } else {
-            nemo_icon_container_get_all_icon_bounds (container, NULL, NULL, NULL, &bottom, BOUNDS_USAGE_FOR_LAYOUT);
-            NEMO_ICON_CONTAINER_GET_CLASS (container)->lay_down_icons (container, no_position_icons, bottom + GET_VIEW_CONSTANT (container, icon_pad_bottom));
-        }
+        nemo_icon_container_get_all_icon_bounds (container, NULL, NULL, NULL, &bottom, BOUNDS_USAGE_FOR_LAYOUT);
+        NEMO_ICON_CONTAINER_GET_CLASS (container)->lay_down_icons (container, no_position_icons, bottom + GET_VIEW_CONSTANT (container, icon_pad_bottom));
         g_list_free (no_position_icons);
     }
 
@@ -1851,7 +1567,6 @@ nemo_icon_view_container_set_zoom_level (NemoIconContainer *container, gint new_
 }
 
 static int text_ellipsis_limits[NEMO_ZOOM_LEVEL_N_ENTRIES];
-static int desktop_text_ellipsis_limit;
 
 static gboolean
 get_text_ellipsis_limit_for_zoom (char **strs,
@@ -1924,29 +1639,14 @@ text_ellipsis_limit_changed_callback (gpointer callback_data)
     g_strfreev (pref);
 }
 
-static void
-desktop_text_ellipsis_limit_changed_callback (gpointer callback_data)
-{
-    int pref;
-
-    pref = g_settings_get_int (nemo_desktop_preferences, NEMO_PREFERENCES_DESKTOP_TEXT_ELLIPSIS_LIMIT);
-    desktop_text_ellipsis_limit = pref;
-}
-
 static gchar *
 on_get_tooltip_text (NemoIconContainer *container,
                      NemoFile          *file,
                      gpointer           user_data)
 {
-    gboolean is_desktop, show_tooltip;
     gchar *tooltip_text = NULL;
 
-    is_desktop = container->details->is_desktop;
-
-    show_tooltip = (container->details->show_desktop_tooltips && is_desktop) ||
-                   (container->details->show_icon_view_tooltips && !is_desktop);
-
-    if (show_tooltip) {
+    if (container->details->show_icon_view_tooltips) {
         tooltip_text = nemo_file_construct_tooltip (file, container->details->tooltip_flags, NULL);
     }
 
@@ -1958,11 +1658,7 @@ nemo_icon_view_container_get_max_layout_lines_for_pango (NemoIconContainer  *con
 {
     int limit;
 
-    if (nemo_icon_container_get_is_desktop (container)) {
-        limit = desktop_text_ellipsis_limit;
-    } else {
-        limit = text_ellipsis_limits[container->details->zoom_level];
-    }
+    limit = text_ellipsis_limits[container->details->zoom_level];
 
     if (limit <= 0) {
         return G_MININT;
@@ -1976,11 +1672,7 @@ nemo_icon_view_container_get_max_layout_lines (NemoIconContainer  *container)
 {
     int limit;
 
-    if (nemo_icon_container_get_is_desktop (container)) {
-        limit = desktop_text_ellipsis_limit;
-    } else {
-        limit = text_ellipsis_limits[container->details->zoom_level];
-    }
+    limit = text_ellipsis_limits[container->details->zoom_level];
 
     if (limit <= 0) {
         return 3;
@@ -2016,10 +1708,6 @@ finalize (GObject *object)
 {
     g_signal_handlers_disconnect_by_func (nemo_icon_view_preferences,
                                           text_ellipsis_limit_changed_callback,
-                                          NULL);
-
-    g_signal_handlers_disconnect_by_func (nemo_desktop_preferences,
-                                          desktop_text_ellipsis_limit_changed_callback,
                                           NULL);
 
     g_signal_handlers_disconnect_by_func (nemo_icon_view_preferences,
@@ -2079,12 +1767,6 @@ nemo_icon_view_container_init (NemoIconViewContainer *icon_container)
                       NULL);
         text_ellipsis_limit_changed_callback (NULL);
 
-        g_signal_connect_swapped (nemo_desktop_preferences,
-                      "changed::" NEMO_PREFERENCES_DESKTOP_TEXT_ELLIPSIS_LIMIT,
-                      G_CALLBACK (desktop_text_ellipsis_limit_changed_callback),
-                      NULL);
-        desktop_text_ellipsis_limit_changed_callback (NULL);
-
         g_signal_connect (nemo_icon_view_preferences,
                           "changed::" NEMO_PREFERENCES_ICON_VIEW_CAPTIONS,
                           G_CALLBACK (update_auto_strv_as_quarks),
@@ -2096,8 +1778,7 @@ nemo_icon_view_container_init (NemoIconViewContainer *icon_container)
 
 NemoIconContainer *
 nemo_icon_view_container_construct (NemoIconViewContainer *icon_container,
-                                    NemoIconView          *view,
-                                    gboolean               is_desktop)
+                                    NemoIconView          *view)
 {
 	AtkObject *atk_obj;
     NemoViewLayoutConstants *constants = NEMO_ICON_CONTAINER (icon_container)->details->view_constants;
@@ -2105,7 +1786,6 @@ nemo_icon_view_container_construct (NemoIconViewContainer *icon_container,
 	g_return_val_if_fail (NEMO_IS_ICON_VIEW (view), NULL);
 
 	icon_container->view = view;
-    nemo_icon_container_set_is_desktop (NEMO_ICON_CONTAINER (icon_container), is_desktop);
 
 	atk_obj = gtk_widget_get_accessible (GTK_WIDGET (icon_container));
 	atk_object_set_name (atk_obj, _("Icon View"));
@@ -2134,17 +1814,8 @@ nemo_icon_view_container_construct (NemoIconViewContainer *icon_container,
 }
 
 NemoIconContainer *
-nemo_icon_view_container_new (NemoIconView *view,
-                              gboolean      is_desktop)
+nemo_icon_view_container_new (NemoIconView *view)
 {
     return nemo_icon_view_container_construct (g_object_new (NEMO_TYPE_ICON_VIEW_CONTAINER, NULL),
-                                               view,
-                                               is_desktop);
-}
-
-void
-nemo_icon_view_container_set_sort_desktop (NemoIconViewContainer *container,
-					       gboolean         desktop)
-{
-	container->sort_for_desktop = desktop;
+                                               view);
 }

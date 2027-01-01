@@ -2402,8 +2402,7 @@ create_icon_container (NemoIconView *icon_view)
         icon_container = nemo_icon_view_grid_container_new (icon_view,
                                                             icon_view->details->is_desktop);
     } else {
-        icon_container = nemo_icon_view_container_new (icon_view,
-                                                       icon_view->details->is_desktop);
+        icon_container = nemo_icon_view_container_new (icon_view);
     }
 
 	icon_view->details->icon_container = GTK_WIDGET (icon_container);
