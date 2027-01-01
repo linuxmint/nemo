@@ -32,9 +32,7 @@ Copyright: 2009, Alexander Larsson
            1999-2000, Red Hat Inc
 License: GPL-2+
 
-Files: cut-n-paste-code/libegg/eggtreemultidnd.c
-       cut-n-paste-code/libegg/eggtreemultidnd.h
-       data/dbus-interfaces.xml
+Files: data/dbus-interfaces.xml
        data/freedesktop-dbus-interfaces.xml
        eel/check-program.c
        eel/eel-accessibility.c
@@ -144,8 +142,6 @@ Files: cut-n-paste-code/libegg/eggtreemultidnd.c
        src/nemo-autorun-software.c
        src/nemo-desktop-icon-grid-view.c
        src/nemo-desktop-icon-grid-view.h
-       src/nemo-desktop-icon-view.c
-       src/nemo-desktop-icon-view.h
        src/nemo-empty-view.c
        src/nemo-empty-view.h
        src/nemo-error-reporting.c

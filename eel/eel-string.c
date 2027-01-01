@@ -669,21 +669,6 @@ eel_strdup_vprintf_with_custom (EelPrintfHandler *custom,
 	return g_string_free (str, FALSE);
 }
 
-char *
-eel_strdup_printf_with_custom (EelPrintfHandler *handlers,
-			       const char *format,
-			       ...)
-{
-	va_list va;
-	char *res;
-
-	va_start (va, format);
-	res = eel_strdup_vprintf_with_custom (handlers, format, va);
-	va_end (va);
-
-	return res;
-}
-
 GList *
 eel_strv_to_glist (gchar **strv)
 {

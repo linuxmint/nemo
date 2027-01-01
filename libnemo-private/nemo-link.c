@@ -460,23 +460,6 @@ nemo_link_get_link_icon_from_desktop (GKeyFile *key_file)
 
 	icon = g_themed_icon_new (icon_str);
 
-	/* apply a link emblem if it's a link */
-	if (g_strcmp0 (type, "Link") == 0) {
-		GIcon *emblemed, *emblem_icon;
-		GEmblem *emblem;
-
-		emblem_icon = g_themed_icon_new ("emblem-symbolic-link");
-		emblem = g_emblem_new (emblem_icon);
-
-		emblemed = g_emblemed_icon_new (icon, emblem);
-
-		g_object_unref (icon);
-		g_object_unref (emblem_icon);
-		g_object_unref (emblem);
-
-		icon = emblemed;
-	}
-
  out:
 	g_free (icon_str);
 	g_free (type);
@@ -545,7 +528,8 @@ nemo_link_get_link_info_given_file_contents (const char  *file_contents,
 						 char       **name,
 						 GIcon      **icon,
 						 gboolean    *is_launcher,
-						 gboolean    *is_foreign)
+						 gboolean    *is_foreign,
+                                                 gboolean    *is_url_link)
 {
 	GKeyFile *key_file;
 	char *type;
@@ -574,6 +558,7 @@ nemo_link_get_link_info_given_file_contents (const char  *file_contents,
 	    g_key_file_has_key (key_file, MAIN_GROUP, "Exec", NULL)) {
 		*is_launcher = TRUE;
 	}
+    *is_url_link = g_strcmp0 (type, "Link") == 0;
 	g_free (type);
 
 	*is_foreign = FALSE;

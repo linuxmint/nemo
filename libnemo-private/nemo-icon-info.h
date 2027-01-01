@@ -26,8 +26,7 @@ typedef enum {
 /* Nominal icon sizes for each Nemo zoom level.
  * This scheme assumes that icons are designed to
  * fit in a square space, though each image needn't
- * be square. Since individual icons can be stretched,
- * each icon is not constrained to this nominal size.
+ * be square.
  */
 
 #define NEMO_COMPACT_FORCED_ICON_SIZE 16

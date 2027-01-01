@@ -66,7 +66,6 @@ void nemo_navigation_state_set_master (NemoNavigationState *state,
                                            GtkActionGroup *master);
 GtkActionGroup * nemo_navigation_state_get_master (NemoNavigationState *self);
 
-void nemo_navigation_state_sync_all (NemoNavigationState *state);
 
 void nemo_navigation_state_set_boolean (NemoNavigationState *self,
 					    const gchar *action_name,

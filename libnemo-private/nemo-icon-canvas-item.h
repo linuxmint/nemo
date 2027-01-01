@@ -70,10 +70,6 @@ GType       nemo_icon_canvas_item_get_type                 (void);
 void        nemo_icon_canvas_item_set_image                (NemoIconCanvasItem       *item,
 								GdkPixbuf                    *image);
 cairo_surface_t* nemo_icon_canvas_item_get_drag_surface    (NemoIconCanvasItem       *item);
-void        nemo_icon_canvas_item_set_emblems              (NemoIconCanvasItem       *item,
-								GList                        *emblem_pixbufs);
-void        nemo_icon_canvas_item_set_show_stretch_handles (NemoIconCanvasItem       *item,
-								gboolean                      show_stretch_handles);
 double      nemo_icon_canvas_item_get_max_text_width       (NemoIconCanvasItem       *item);
 const char *nemo_icon_canvas_item_get_editable_text        (NemoIconCanvasItem       *icon_item);
 void        nemo_icon_canvas_item_set_renaming             (NemoIconCanvasItem       *icon_item,
@@ -82,10 +78,6 @@ void        nemo_icon_canvas_item_set_renaming             (NemoIconCanvasItem  
 /* geometry and hit testing */
 gboolean    nemo_icon_canvas_item_hit_test_rectangle       (NemoIconCanvasItem       *item,
 								EelIRect                      canvas_rect);
-gboolean    nemo_icon_canvas_item_hit_test_stretch_handles (NemoIconCanvasItem       *item,
-								gdouble                       world_x,
-								gdouble                       world_y,
-								GtkCornerType                *corner);
 void        nemo_icon_canvas_item_invalidate_label         (NemoIconCanvasItem       *item);
 void        nemo_icon_canvas_item_invalidate_label_size    (NemoIconCanvasItem       *item);
 EelDRect    nemo_icon_canvas_item_get_icon_rectangle       (const NemoIconCanvasItem *item);

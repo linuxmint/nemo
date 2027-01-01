@@ -43,6 +43,7 @@
 #include <libnemo-private/nemo-metadata.h>
 #include <libnemo-private/nemo-thumbnails.h>
 #include <libnemo-private/nemo-desktop-icon-file.h>
+#include <libnemo-private/nemo-emblemed-icon.h>
 
 static void update_layout_constants (NemoIconContainer *container);
 
@@ -71,9 +72,8 @@ nemo_icon_view_grid_container_get_icon_images (NemoIconContainer *container,
 	NemoFile *file;
 	NemoFileIconFlags flags;
 	NemoIconInfo *icon_info;
-	GdkPixbuf *pixbuf;
 	GIcon *emblemed_icon;
-	GEmblem *emblem;
+	NemoEmblem *emblem;
 	GList *emblem_icons, *l;
     gint scale;
 
@@ -95,58 +95,33 @@ nemo_icon_view_grid_container_get_icon_images (NemoIconContainer *container,
 	}
 
 	emblem_icons = nemo_file_get_emblem_icons (file,
-                                               nemo_view_get_directory_as_file (NEMO_VIEW (icon_view)));
+                                               nemo_view_get_directory_as_file (NEMO_VIEW (icon_view)),
+                                               flags);
 
     scale = gtk_widget_get_scale_factor (GTK_WIDGET (icon_view));
 	icon_info = nemo_file_get_icon (file, size, GET_VIEW_CONSTANT (container, max_text_width_standard), scale, flags);
 
 	/* apply emblems */
 	if (emblem_icons != NULL) {
-        gint w, h, s;
-        gboolean bad_ratio;
+        GdkPixbuf *pixbuf;
 
-        l = emblem_icons;
+        /* Emblems go on the icon at its final size, so that they aren't scaled with it */
+        pixbuf = nemo_icon_info_get_desktop_pixbuf_at_size (icon_info,
+                                                            size * scale,
+                                                            GET_VIEW_CONSTANT (container, max_text_width_standard));
+        emblemed_icon = nemo_emblemed_icon_new (G_ICON (pixbuf), NULL);
 
-		pixbuf = nemo_icon_info_get_pixbuf (icon_info);
+        for (l = emblem_icons; l != NULL; l = l->next) {
+            emblem = nemo_emblem_new (l->data, NEMO_EMBLEM_POSITION_DEFAULT);
+            nemo_emblemed_icon_add_emblem (NEMO_EMBLEMED_ICON (emblemed_icon), emblem);
+            g_object_unref (emblem);
+        }
 
-        w = gdk_pixbuf_get_width (pixbuf);
-        h = gdk_pixbuf_get_height (pixbuf);
-
-        s = MAX (w, h);
-        if (s < size)
-            size = s;
-
-        bad_ratio = (int)nemo_icon_get_emblem_size_for_icon_size (size) * scale > (int)(w * 0.75) ||
-                    (int)nemo_icon_get_emblem_size_for_icon_size (size) * scale > (int)(h * 0.75);
-
-        if (bad_ratio)
-            goto skip_emblem; /* Would prefer to not use goto, but
-                               * I don't want to do these checks on
-                               * non-emblemed icons (the majority)
-                               * as it would be too costly */
-
-        emblem = g_emblem_new (l->data);
-
-		emblemed_icon = g_emblemed_icon_new (G_ICON (pixbuf), emblem);
-		g_object_unref (emblem);
-
-		for (l = l->next; l != NULL; l = l->next) {
-			emblem = g_emblem_new (l->data);
-			g_emblemed_icon_add_emblem (G_EMBLEMED_ICON (emblemed_icon),
-						    emblem);
-			g_object_unref (emblem);
-		}
-
-		nemo_icon_info_clear (&icon_info);
-		icon_info = nemo_icon_info_lookup (emblemed_icon, size, scale);
+        nemo_icon_info_clear (&icon_info);
+        icon_info = nemo_icon_info_lookup (emblemed_icon, size, scale);
         g_object_unref (emblemed_icon);
+        g_object_unref (pixbuf);
 
-skip_emblem:
-		g_object_unref (pixbuf);
-
-	}
-
-	if (emblem_icons != NULL) {
 		g_list_free_full (emblem_icons, g_object_unref);
 	}
 
@@ -471,7 +446,6 @@ get_stored_icon_position (NemoIconContainer *container,
     nemo_file_get_position (file, &point);
     position->x = point.x;
     position->y = point.y;
-    position->scale = 1.0;
 
     return position->x > ICON_UNPOSITIONED_VALUE;
 }
@@ -637,7 +611,6 @@ lay_down_icons_desktop (NemoIconContainer *container, GList *icons)
 
                 position.x = icon->x;
                 position.y = icon->y;
-                position.scale = 1.0;
                 position.monitor = current_monitor;
                 store_new_icon_position (container, icon, position);
             }
@@ -782,7 +755,6 @@ static void
 nemo_icon_view_grid_container_move_icon (NemoIconContainer *container,
                    NemoIcon *icon,
                    int x, int y,
-                   double scale,
                    gboolean raise,
                    gboolean snap,
                    gboolean update_position)
@@ -816,7 +788,6 @@ nemo_icon_view_grid_container_move_icon (NemoIconContainer *container,
     if (emit_signal) {
         position.x = icon->saved_ltr_x;
         position.y = icon->y;
-        position.scale = scale;
         position.monitor = current_monitor;
         g_signal_emit_by_name (container, "icon_position_changed", icon->data, &position);
     }
@@ -905,7 +876,7 @@ nemo_icon_view_grid_container_update_icon (NemoIconContainer *container,
     if (old_width != 0 && old_width != new_width) {
         gint diff;
         diff = (new_width - old_width) / 2;
-        nemo_icon_container_move_icon (container, icon, (int)icon->x - diff, (int)icon->y, 1.0, FALSE, TRUE, TRUE);
+        nemo_icon_container_move_icon (container, icon, (int)icon->x - diff, (int)icon->y, FALSE, TRUE, TRUE);
         nemo_icon_canvas_item_invalidate_label_size (icon->item);
         gtk_widget_queue_draw (GTK_WIDGET(container));
     }
@@ -968,7 +939,6 @@ nemo_icon_view_grid_container_align_icons (NemoIconContainer *container)
 
         position.x = icon->x;
         position.y = icon->y;
-        position.scale = 1.0;
         position.monitor = current_monitor;
 
         store_new_icon_position (container, icon, position);
@@ -1032,13 +1002,11 @@ assign_icon_position (NemoIconContainer *container,
 
     /* Get the stored position. */
     have_stored_position = FALSE;
-    position.scale = 1.0;
 
     have_stored_position = get_stored_icon_position (container,
                                                      icon->data,
                                                      &position);
 
-    icon->scale = position.scale;
     if (!container->details->auto_layout) {
         if (have_stored_position) {
             nemo_icon_container_icon_set_position (container, icon, position.x, position.y);
@@ -1127,7 +1095,6 @@ nemo_icon_view_grid_container_finish_adding_new_icons (NemoIconContainer *contai
 
             position.x = icon->x;
             position.y = icon->y;
-            position.scale = icon->scale;
             position.monitor = current_monitor;
             nemo_centered_placement_grid_mark_icon (grid, icon);
             store_new_icon_position (container, icon, position);

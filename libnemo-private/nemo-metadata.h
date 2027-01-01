@@ -70,7 +70,6 @@
 
 #define NEMO_METADATA_KEY_ICON_POSITION              	"nemo-icon-position"
 #define NEMO_METADATA_KEY_ICON_POSITION_TIMESTAMP		"nemo-icon-position-timestamp"
-#define NEMO_METADATA_KEY_ICON_SCALE                 	"icon-scale"
 #define NEMO_METADATA_KEY_CUSTOM_ICON                	"custom-icon"
 #define NEMO_METADATA_KEY_CUSTOM_ICON_NAME                	"custom-icon-name"
 #define NEMO_METADATA_KEY_EMBLEMS				"emblems"

@@ -119,6 +119,9 @@ void              nemo_list_model_set_drag_view (NemoListModel *model,
 						     int begin_y);
 
 GtkTargetList *   nemo_list_model_get_drag_target_list (void);
+gboolean          nemo_list_model_drag_data_get (NemoListModel *model,
+                                                 GList *path_list,
+                                                 GtkSelectionData *selection_data);
 
 int               nemo_list_model_compare_func (NemoListModel *model,
 						    NemoFile *file1,

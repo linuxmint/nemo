@@ -56,9 +56,6 @@ typedef struct {
 	 * to the nemo metafile. 
 	 */
 	 double saved_ltr_x;
-	
-	/* Scale factor (stretches icon). */
-	double scale;
 
 	/* Whether this item is selected. */
 	eel_boolean_bit is_selected : 1;

@@ -960,7 +960,7 @@ got_file_info_for_view_selection_callback (NemoFile *file,
             if (g_strcmp0 (name, "x-nemo-search") == 0) {
                 view_id = g_strdup (NEMO_LIST_VIEW_IID);
             } else if (eel_uri_is_desktop (uri)) {
-                view_id = nemo_global_preferences_get_desktop_iid ();
+                view_id = g_strdup (NEMO_DESKTOP_ICON_GRID_VIEW_IID);
             } else {
                 view_id = nemo_global_preferences_get_default_folder_viewer_preference_as_iid ();
             }

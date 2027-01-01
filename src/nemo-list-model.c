@@ -34,10 +34,10 @@
 #include <gtk/gtk.h>
 #include <cairo-gobject.h>
 
-#include <libegg/eggtreemultidnd.h>
 #include <eel/eel-graphic-effects.h>
 #include <libnemo-private/nemo-dnd.h>
 #include <libnemo-private/nemo-file-utilities.h>
+#include <libnemo-private/nemo-emblemed-icon.h>
 
 enum {
 	SUBDIRECTORY_UNLOADED,
@@ -61,7 +61,6 @@ static int nemo_list_model_file_entry_compare_func (gconstpointer a,
 							gpointer      user_data);
 static void nemo_list_model_tree_model_init (GtkTreeModelIface *iface);
 static void nemo_list_model_sortable_init (GtkTreeSortableIface *iface);
-static void nemo_list_model_multi_drag_source_init (EggTreeMultiDragSourceIface *iface);
 
 struct NemoListModelDetails {
 	GSequence *files;
@@ -69,6 +68,7 @@ struct NemoListModelDetails {
 	GHashTable *top_reverse_map;	   /* map from files in top dir to GSequenceIter's */
 
     NemoDirectory *view_dir;
+    NemoFile *view_file;
 
 	int stamp;
 
@@ -115,9 +115,7 @@ G_DEFINE_TYPE_WITH_CODE (NemoListModel, nemo_list_model, G_TYPE_OBJECT,
 			 G_IMPLEMENT_INTERFACE (GTK_TYPE_TREE_MODEL,
 						nemo_list_model_tree_model_init)
 			 G_IMPLEMENT_INTERFACE (GTK_TYPE_TREE_SORTABLE,
-						nemo_list_model_sortable_init)
-			 G_IMPLEMENT_INTERFACE (EGG_TYPE_TREE_MULTI_DRAG_SOURCE,
-						nemo_list_model_multi_drag_source_init));
+						nemo_list_model_sortable_init));
 
 static const GtkTargetEntry drag_types [] = {
 	{ (char *)NEMO_ICON_DND_GNOME_ICON_LIST_TYPE, 0, NEMO_ICON_DND_GNOME_ICON_LIST },
@@ -299,7 +297,7 @@ nemo_list_model_get_value (GtkTreeModel *tree_model, GtkTreeIter *iter, int colu
 
 	file_entry = g_sequence_get (iter->user_data);
 	file = file_entry->file;
-    parent_file = file_entry->parent ? file_entry->parent->file : NULL;
+    parent_file = file_entry->parent ? file_entry->parent->file : model->details->view_file;
 
 	switch (column) {
 	case NEMO_LIST_MODEL_FILE_COLUMN:
@@ -360,41 +358,31 @@ nemo_list_model_get_value (GtkTreeModel *tree_model, GtkTreeIter *iter, int colu
 			}
 
             icon_info = nemo_file_get_icon (file, icon_size, 0, icon_scale, flags);
-            emblem_icons = nemo_file_get_emblem_icons (file, parent_file);
+            emblem_icons = nemo_file_get_emblem_icons (file, parent_file, flags);
 
             if (emblem_icons) {
                 GdkPixbuf *initial_pixbuf;
-                GIcon *gicon, *emblemed_icon, *emblem_icon;
-                GEmblem *emblem;
-                gint w, h, s;
-                gboolean bad_ratio;
+                GIcon *gicon;
+                NemoEmblem *emblem;
 
                 initial_pixbuf = nemo_icon_info_get_pixbuf_at_size (icon_info, icon_size * icon_scale);
-
-                w = gdk_pixbuf_get_width (initial_pixbuf);
-                h = gdk_pixbuf_get_height (initial_pixbuf);
-
-                s = MAX (w, h);
-                if (s < icon_size)
-                    icon_size = s;
-
-                bad_ratio = (int)(nemo_icon_get_emblem_size_for_icon_size (icon_size) * icon_scale) > (int)(w * 0.75) ||
-                            (int)(nemo_icon_get_emblem_size_for_icon_size (icon_size) * icon_scale) > (int)(h * 0.75);
-
                 gicon = G_ICON (initial_pixbuf);
 
-                /* pick only the first emblem we can render for the list view */
-                for (l = emblem_icons; !bad_ratio && l != NULL; l = l->next) {
-                    emblem_icon = l->data;
-                    emblem = g_emblem_new (emblem_icon);
-                    emblemed_icon = g_emblemed_icon_new (gicon, emblem);
+                gboolean all_emblems = icon_size >= NEMO_LIST_ICON_SIZE_STANDARD;
+                GIcon *emblemed_icon = nemo_emblemed_icon_new (gicon, NULL);
 
-                    g_object_unref (gicon);
+                for (l = emblem_icons; l != NULL; l = l->next) {
+                    emblem = nemo_emblem_new (l->data, NEMO_EMBLEM_POSITION_DEFAULT);
+                    nemo_emblemed_icon_add_emblem (NEMO_EMBLEMED_ICON (emblemed_icon), emblem);
                     g_object_unref (emblem);
-                    gicon = emblemed_icon;
 
-                    break;
+                    if (!all_emblems) {
+                        break;
+                    }
                 }
+
+                g_object_unref (gicon);
+                gicon = emblemed_icon;
 
                 nemo_icon_info_clear (&icon_info);
                 icon_info = nemo_icon_info_lookup (gicon, icon_size, icon_scale);
@@ -905,12 +893,6 @@ nemo_list_model_has_default_sort_func (GtkTreeSortable *sortable)
 	return FALSE;
 }
 
-static gboolean
-nemo_list_model_multi_row_draggable (EggTreeMultiDragSource *drag_source, GList *path_list)
-{
-	return TRUE;
-}
-
 static void
 each_path_get_data_binder (NemoDragEachSelectedItemDataGet data_get,
 			   gpointer context,
@@ -964,16 +946,13 @@ each_path_get_data_binder (NemoDragEachSelectedItemDataGet data_get,
 	}
 }
 
-static gboolean
-nemo_list_model_multi_drag_data_get (EggTreeMultiDragSource *drag_source,
-					 GList *path_list,
-					 GtkSelectionData *selection_data)
+gboolean
+nemo_list_model_drag_data_get (NemoListModel *model,
+                               GList *path_list,
+                               GtkSelectionData *selection_data)
 {
-	NemoListModel *model;
 	DragDataGetInfo context;
 	guint target_info;
-
-	model = NEMO_LIST_MODEL (drag_source);
 
 	context.model = model;
 	context.path_list = path_list;
@@ -996,12 +975,6 @@ nemo_list_model_multi_drag_data_get (EggTreeMultiDragSource *drag_source,
 	} else {
 		return FALSE;
 	}
-}
-
-static gboolean
-nemo_list_model_multi_drag_data_delete (EggTreeMultiDragSource *drag_source, GList *path_list)
-{
-	return TRUE;
 }
 
 static void
@@ -1732,6 +1705,8 @@ nemo_list_model_finalize (GObject *object)
 		model->details->highlight_files = NULL;
 	}
 
+	nemo_file_unref (model->details->view_file);
+
 	g_free (model->details);
 
 	G_OBJECT_CLASS (nemo_list_model_parent_class)->finalize (object);
@@ -1839,14 +1814,6 @@ nemo_list_model_sortable_init (GtkTreeSortableIface *iface)
 	iface->get_sort_column_id = nemo_list_model_get_sort_column_id;
 	iface->set_sort_column_id = nemo_list_model_set_sort_column_id;
 	iface->has_default_sort_func = nemo_list_model_has_default_sort_func;
-}
-
-static void
-nemo_list_model_multi_drag_source_init (EggTreeMultiDragSourceIface *iface)
-{
-	iface->row_draggable = nemo_list_model_multi_row_draggable;
-	iface->drag_data_get = nemo_list_model_multi_drag_data_get;
-	iface->drag_data_delete = nemo_list_model_multi_drag_data_delete;
 }
 
 void
@@ -1976,6 +1943,9 @@ void
 nemo_list_model_set_view_directory (NemoListModel *model, NemoDirectory *dir)
 {
     model->details->view_dir = dir;
+
+    nemo_file_unref (model->details->view_file);
+    model->details->view_file = dir ? nemo_directory_get_corresponding_file (dir) : NULL;
 }
 
 void

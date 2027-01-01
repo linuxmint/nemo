@@ -90,13 +90,11 @@ nemoWindow_headers = [
 
 nemoDesktop_sources = [
   'nemo-desktop-application.c',
-  'nemo-desktop-icon-view.c',
   'nemo-desktop-main.c',
 ]
 nemoDesktop_headers = [
   'nemo-desktop-application.h',
   'nemo-desktop-overlay.h',
-  'nemo-desktop-icon-view.h',
 ]
 
 
@@ -105,7 +103,7 @@ if enableEmptyView
 endif
 
 nemo_deps = [ cinnamon, gail, glib, gtk, math,
-  egg, nemo_extension, nemo_private, xapp ]
+  nemo_extension, nemo_private, xapp ]
 
 if exempi_enabled
   nemo_deps += exempi

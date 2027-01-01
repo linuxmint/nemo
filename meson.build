@@ -76,7 +76,7 @@ glib_version = '>=2.52.0'
 
 math    = cc.find_library('m', required: true)
 
-gtk     = dependency('gtk+-3.0',                    version: '>=3.10.0')
+gtk     = dependency('gtk+-3.0',                    version: '>=3.24.0')
 gio     = dependency('gio-2.0',                     version: glib_version)
 gio_unix= dependency('gio-unix-2.0',                version: glib_version)
 glib    = dependency('glib-2.0',                    version: glib_version)
@@ -190,7 +190,6 @@ nemo_definitions =  [
   '-DG_LOG_DOMAIN="Nemo"'
 ]
 
-subdir('cut-n-paste-code/libegg')
 subdir('data')
 subdir('eel')
 subdir('files')

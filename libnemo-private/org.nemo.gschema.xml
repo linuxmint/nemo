@@ -583,11 +583,6 @@
       <summary>Deprecated: Allow Nemo to manage the desktop</summary>
       <description>Deprecated: If this is set to true, Nemo will autostart and manage the desktop</description>
     </key>
-    <key name="use-desktop-grid" type="b">
-      <default>true</default>
-      <summary>Which desktop view type to use</summary>
-      <description>If true, the new desktop grid view will be used by nemo-desktop, otherwise the legacy view will be used.</description>
-    </key>
     <key name="vertical-grid-adjust" type="d">
       <default>1.0</default>
       <summary>Vertical desktop grid adjustment</summary>

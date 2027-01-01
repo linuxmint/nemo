@@ -791,11 +791,6 @@ nemo_desktop_manager_init (NemoDesktopManager *manager)
                               G_CALLBACK (queue_update_layout),
                               manager);
 
-    g_signal_connect_swapped (nemo_desktop_preferences,
-                              "changed::" NEMO_PREFERENCES_USE_DESKTOP_GRID,
-                              G_CALLBACK (queue_update_layout),
-                              manager);
-
     /* Monitor the preference to have the desktop */
     /* point to the Unix home folder */
 

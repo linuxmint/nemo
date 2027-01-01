@@ -729,22 +729,6 @@ eel_editable_label_set_justify (EelEditableLabel        *label,
     }
 }
 
-/**
- * eel_editable_label_get_justify:
- * @label: a #EelEditableLabel
- *
- * Returns the justification of the label. See eel_editable_label_set_justify ().
- *
- * Return value: #GtkJustification
- **/
-GtkJustification
-eel_editable_label_get_justify (EelEditableLabel *label)
-{
-  g_return_val_if_fail (EEL_IS_EDITABLE_LABEL (label), 0);
-
-  return label->jtype;
-}
-
 void
 eel_editable_label_set_draw_outline (EelEditableLabel *label,
 				     gboolean          draw_outline)
@@ -803,31 +787,6 @@ eel_editable_label_set_line_wrap_mode (EelEditableLabel *label,
   
 }
 
-
-/**
- * eel_editable_label_get_line_wrap:
- * @label: a #EelEditableLabel
- *
- * Returns whether lines in the label are automatically wrapped. See eel_editable_label_set_line_wrap ().
- *
- * Return value: %TRUE if the lines of the label are automatically wrapped.
- */
-gboolean
-eel_editable_label_get_line_wrap (EelEditableLabel *label)
-{
-  g_return_val_if_fail (EEL_IS_EDITABLE_LABEL (label), FALSE);
-
-  return label->wrap;
-}
-
-PangoFontDescription *
-eel_editable_label_get_font_description (EelEditableLabel *label)
-{
-  if (label->font_desc)
-    return pango_font_description_copy (label->font_desc);
-
-  return NULL;
-}
 
 void
 eel_editable_label_set_font_description (EelEditableLabel *label,
@@ -2044,61 +2003,6 @@ eel_editable_label_select_region  (EelEditableLabel *label,
 					      g_utf8_offset_to_pointer (label->text, start_offset) - label->text,
 					      g_utf8_offset_to_pointer (label->text, end_offset) - label->text);
     }
-}
-
-/**
- * eel_editable_label_get_selection_bounds:
- * @label: a #EelEditableLabel
- * @start: return location for start of selection, as a character offset
- * @end: return location for end of selection, as a character offset
- * 
- * Gets the selected range of characters in the label, returning %TRUE
- * if there's a selection.
- * 
- * Return value: %TRUE if selection is non-empty
- **/
-gboolean
-eel_editable_label_get_selection_bounds (EelEditableLabel  *label,
-					 gint      *start,
-					 gint      *end)
-{
-  gint start_index, end_index;
-  gint start_offset, end_offset;
-  gint len;
-  
-  g_return_val_if_fail (EEL_IS_EDITABLE_LABEL (label), FALSE);
-
-      
-  start_index = MIN (label->selection_anchor,
-		     label->selection_end);
-  end_index = MAX (label->selection_anchor,
-		   label->selection_end);
-
-  len = strlen (label->text);
-  
-  if (end_index > len)
-    end_index = len;
-  
-  if (start_index > len)
-    start_index = len;
-  
-  start_offset = g_utf8_strlen (label->text, start_index);
-  end_offset = g_utf8_strlen (label->text, end_index);
-  
-  if (start_offset > end_offset)
-    {
-      gint tmp = start_offset;
-      start_offset = end_offset;
-      end_offset = tmp;
-    }
-  
-  if (start)
-    *start = start_offset;
-  
-  if (end)
-    *end = end_offset;
-  
-  return start_offset != end_offset;
 }
 
 

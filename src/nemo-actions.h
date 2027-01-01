@@ -33,8 +33,6 @@
 #define NEMO_ACTION_BACK "Back"
 #define NEMO_ACTION_COMPUTER "Computer"
 #define NEMO_ACTION_UP "Up"
-#define NEMO_ACTION_UP_ACCEL "UpAccel"
-#define NEMO_ACTION_UP_ACCEL "UpAccel"
 #define NEMO_ACTION_FORWARD "Forward"
 #define NEMO_ACTION_SHOW_HIDE_SIDEBAR "Show Hide Sidebar"
 
@@ -44,10 +42,8 @@
 
 #define NEMO_ACTION_SHOW_HIDE_STATUSBAR "Show Hide Statusbar"
 #define NEMO_ACTION_SHOW_HIDE_MENUBAR "Show Hide Menubar"
-#define NEMO_ACTION_SHOW_HIDE_LOCATION_BAR "Show Hide Location Bar"
 #define NEMO_ACTION_SHOW_HIDE_EXTRA_PANE "Show Hide Extra Pane"
 #define NEMO_ACTION_SHOW_HIDE_PREVIEW_PANE "Show Hide Preview Pane"
-#define NEMO_ACTION_GO_TO_BURN_CD "Go to Burn CD"
 #define NEMO_ACTION_EDIT_LOCATION "Edit Location"
 #define NEMO_ACTION_COMPACT_VIEW "CompactView"
 #define NEMO_ACTION_ICON_VIEW "IconView"
@@ -62,7 +58,6 @@
 #define NEMO_ACTION_SHOW_HIDDEN_FILES "Show Hidden Files"
 #define NEMO_ACTION_CLOSE "Close"
 #define NEMO_ACTION_SEARCH "Search"
-#define NEMO_ACTION_FOLDER_WINDOW "Folder Window"
 #define NEMO_ACTION_NEW_TAB "New Tab"
 
 #define NEMO_ACTION_OPEN "Open"
@@ -127,7 +122,6 @@
 #define NEMO_ACTION_LOCATION_STOP_VOLUME "Location Stop Volume"
 #define NEMO_ACTION_LOCATION_POLL "Location Poll"
 #define NEMO_ACTION_SCRIPTS "Scripts"
-#define NEMO_ACTION_ACTIONS "Actions"
 #define NEMO_ACTION_NEW_DOCUMENTS "New Documents"
 #define NEMO_ACTION_NEW_EMPTY_DOCUMENT "New Empty Document"
 #define NEMO_ACTION_EMPTY_TRASH_CONDITIONAL "Empty Trash Conditional"
@@ -136,25 +130,15 @@
 #define NEMO_ACTION_CLEAN_UP "Clean Up"
 #define NEMO_ACTION_KEEP_ALIGNED "Keep Aligned"
 #define NEMO_ACTION_ARRANGE_ITEMS "Arrange Items"
-#define NEMO_ACTION_STRETCH "Stretch"
-#define NEMO_ACTION_UNSTRETCH "Unstretch"
-#define NEMO_ACTION_ZOOM_ITEMS "Zoom Items"
 #define NEMO_ACTION_SORT_TRASH_TIME "Sort by Trash Time"
 #define NEMO_ACTION_OPEN_AS_ROOT "OpenAsRoot"
 #define NEMO_ACTION_TOGGLE_LOCATION "Toggle Location Button"
-
-#define NEMO_ACTION_STATUSBAR_PLACES "Statusbar Places"
-#define NEMO_ACTION_STATUSBAR_TREEVIEW "Statusbar Treeview"
-#define NEMO_ACTION_STATUSBAR_SIDEBAR_TOGGLE "Statusbar Sidebar Toggle"
 
 #define NEMO_ACTION_OPEN_IN_TERMINAL "OpenInTerminal"
 #define NEMO_ACTION_FOLLOW_SYMLINK "FollowSymbolicLink"
 #define NEMO_ACTION_OPEN_CONTAINING_FOLDER "OpenContainingFolder"
 
-#define NEMO_ACTION_PLUGIN_MANAGER "NemoPluginManager"
-
 #define NEMO_ACTION_SHOW_THUMBNAILS "Show Thumbnails"
-#define NEMO_ACTION_SHOW_FULL_CONTEXT_MENU "ShowFullContextMenu"
 
 #define NEMO_ACTION_PIN_FILE        "Pin File"
 #define NEMO_ACTION_UNPIN_FILE      "Unpin File"

@@ -161,7 +161,7 @@ nemo_drag_uri_array_from_list (const GList *uri_list)
 		return NULL;
 	}
 
-	uris = g_new0 (char *, g_list_length ((GList *) uri_list));
+	uris = g_new0 (char *, g_list_length ((GList *) uri_list) + 1);
 	for (i = 0, l = uri_list; l != NULL; l = l->next) {
 		uris[i++] = g_strdup ((char *) l->data);
 	}
@@ -451,6 +451,8 @@ uri_contains_desktop (const gchar *uri)
         g_free (real_desktop_uri);
         return TRUE;
     }
+
+    g_free (real_desktop_uri);
 
     return FALSE;
 }

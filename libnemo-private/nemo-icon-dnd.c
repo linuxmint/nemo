@@ -910,7 +910,6 @@ handle_local_move (NemoIconContainer *container,
             nemo_icon_container_move_icon (container, icon,
                                            world_x + item->icon_x,
                                            world_y + item->icon_y,
-                                           icon->scale,
                                            TRUE, TRUE, TRUE);
         }
 
@@ -971,7 +970,6 @@ handle_local_grid_container_move (NemoIconContainer *container,
         nemo_icon_container_move_icon (container, icon,
                                        item->icon_x + drop_x,
                                        item->icon_y + drop_y,
-                                       icon->scale,
                                        TRUE, TRUE, TRUE);
 
         moved_icons = g_list_prepend (moved_icons, icon);
@@ -1329,7 +1327,6 @@ prep_selection (NemoIconContainer *container,
                     nemo_icon_container_move_icon (container, icon,
                                                    item->icon_x + drop_x,
                                                    item->icon_y + drop_y,
-                                                   icon->scale,
                                                    TRUE, TRUE, TRUE);
                 }
             }

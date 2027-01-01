@@ -188,7 +188,8 @@ static void     link_info_done                                (NemoDirectory    
 							       const char             *name,
 							       GIcon                  *icon,
 							       gboolean                is_launcher,
-							       gboolean                is_foreign);
+							       gboolean                is_foreign,
+                                                               gboolean                is_url_link);
 static void     move_file_to_low_priority_queue               (NemoDirectory      *directory,
 							       NemoFile           *file);
 static void     move_file_to_extension_queue                  (NemoDirectory      *directory,
@@ -1686,7 +1687,7 @@ lacks_link_info (NemoFile *file)
 		if (nemo_file_is_nemo_link (file)) {
 			return TRUE;
 		} else {
-			link_info_done (file->details->directory, file, NULL, NULL, NULL, FALSE, FALSE);
+			link_info_done (file->details->directory, file, NULL, NULL, NULL, FALSE, FALSE, FALSE);
 			return FALSE;
 		}
 	} else {
@@ -3454,7 +3455,8 @@ link_info_done (NemoDirectory *directory,
 		const char *name, 
 		GIcon *icon,
 		gboolean is_launcher,
-		gboolean is_foreign)
+		gboolean is_foreign,
+                gboolean is_url_link)
 {
 	gboolean is_trusted;
 	
@@ -3483,6 +3485,7 @@ link_info_done (NemoDirectory *directory,
 	file->details->is_launcher = is_launcher;
 	file->details->is_foreign_link = is_foreign;
 	file->details->is_trusted_link = is_trusted;
+    file->details->is_url_link = is_url_link;
 	
 	nemo_directory_async_state_changed (directory);
 }
@@ -3521,6 +3524,7 @@ link_info_got_data (NemoDirectory *directory,
 	GIcon *icon;
 	gboolean is_launcher;
 	gboolean is_foreign;
+    gboolean is_url_link;
 
 	nemo_directory_ref (directory);
 
@@ -3529,19 +3533,20 @@ link_info_got_data (NemoDirectory *directory,
 	icon = NULL;
 	is_launcher = FALSE;
 	is_foreign = FALSE;
+    is_url_link = FALSE;
 	
 	/* Handle the case where we read the Nemo link. */
 	if (result) {
 		link_uri = nemo_file_get_uri (file);
 		nemo_link_get_link_info_given_file_contents (file_contents, bytes_read, link_uri,
-								 &uri, &name, &icon, &is_launcher, &is_foreign);
+								 &uri, &name, &icon, &is_launcher, &is_foreign, &is_url_link);
 		g_free (link_uri);
 	} else {
 		/* FIXME bugzilla.gnome.org 42433: We should report this error to the user. */
 	}
 
 	nemo_file_ref (file);
-	link_info_done (directory, file, uri, name, icon, is_launcher, is_foreign);
+	link_info_done (directory, file, uri, name, icon, is_launcher, is_foreign, is_url_link);
 	nemo_file_changed (file);
 	nemo_file_unref (file);
 	
@@ -3629,7 +3634,7 @@ link_info_start (NemoDirectory *directory,
 	
 	/* If it's not a link we are done. If it is, we need to read it. */
 	if (!nemo_style_link) {
-		link_info_done (directory, file, NULL, NULL, NULL, FALSE, FALSE);
+		link_info_done (directory, file, NULL, NULL, NULL, FALSE, FALSE, FALSE);
 	} else {
 		if (!async_job_start (directory, "link info")) {
 			g_object_unref (location);

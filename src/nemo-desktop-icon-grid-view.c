@@ -378,10 +378,8 @@ nemo_desktop_icon_grid_view_class_init (NemoDesktopIconGridViewClass *class)
     vclass->file_changed = nemo_desktop_icon_grid_view_file_changed;
     vclass->remove_file = nemo_desktop_icon_grid_view_remove_file;
 
-#if GTK_CHECK_VERSION(3, 21, 0)
 	GtkWidgetClass *wclass = GTK_WIDGET_CLASS (class);
 	gtk_widget_class_set_css_name (wclass, "nemo-desktop-icon-view");
-#endif
 	g_type_class_add_private (class, sizeof (NemoDesktopIconGridViewDetails));
 }
 
@@ -513,7 +511,6 @@ nemo_desktop_icon_grid_view_constructed (GObject *object)
     }
 
     icon_container = get_icon_container (desktop_icon_grid_view);
-    nemo_icon_container_set_use_drop_shadows (icon_container, TRUE);
     nemo_icon_view_grid_container_set_sort_desktop (NEMO_ICON_VIEW_GRID_CONTAINER (icon_container), TRUE);
 
     /* Do a reload on the desktop if we don't have FAM, a smarter
@@ -1025,8 +1022,6 @@ static const GtkRadioActionEntry desktop_sort_radio_entries[] = {
 };
 
 static const GtkActionEntry desktop_grid_entries[] = {
-    /* name, stock id, label */  { "Desktop Submenu", NULL, N_("_Sort") },
-    /* name, stock id, label */  { "Desktop Zoom", NULL, N_("_Icon Size") },
     /* name, stock id */
     { "Empty Trash Conditional", NULL,
       /* label, accelerator */

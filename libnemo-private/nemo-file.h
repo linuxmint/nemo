@@ -85,7 +85,7 @@ typedef enum {
 	NEMO_FILE_ICON_FLAGS_FORCE_THUMBNAIL_SIZE = (1<<5),
 	/* uses the icon of the mount if present */
 	NEMO_FILE_ICON_FLAGS_USE_MOUNT_ICON = (1<<6),
-	/* render the mount icon as an emblem over the regular one */
+	/* add the mount icon to the emblems shown over the regular one */
 	NEMO_FILE_ICON_FLAGS_USE_MOUNT_ICON_AS_EMBLEM = (1<<7),
     NEMO_FILE_ICON_FLAGS_PIN_HEIGHT_FOR_DESKTOP = (1<<8)
 } NemoFileIconFlags;	
@@ -260,7 +260,8 @@ gboolean                nemo_file_should_show_directory_item_count  (NemoFile   
 gboolean                nemo_file_should_show_type                  (NemoFile                   *file);
 GList *                 nemo_file_get_keywords                      (NemoFile                   *file);
 GList *                 nemo_file_get_emblem_icons                  (NemoFile                   *file,
-                                                                     NemoFile                   *view_file);
+                                                                     NemoFile                   *view_file,
+                                                                     NemoFileIconFlags           flags);
 gboolean                nemo_file_get_directory_item_mime_types     (NemoFile                   *file,
 									 GList                         **mime_list);
 

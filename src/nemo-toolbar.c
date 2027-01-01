@@ -40,7 +40,6 @@ struct _NemoToolbarPriv {
 	GtkWidget *toolbar;
 
 	GtkActionGroup *action_group;
-	GtkUIManager *ui_manager;
 
     GtkWidget *previous_button;
     GtkWidget *next_button;
@@ -265,10 +264,6 @@ nemo_toolbar_constructed (GObject *obj)
 					      GTK_JUNCTION_BOTTOM);
 
     self->priv->show_location_entry = g_settings_get_boolean (nemo_preferences, NEMO_PREFERENCES_SHOW_LOCATION_ENTRY);
-
-	/* add the UI */
-	self->priv->ui_manager = gtk_ui_manager_new ();
-	gtk_ui_manager_insert_action_group (self->priv->ui_manager, self->priv->action_group, 0);
 
 	toolbar = gtk_toolbar_new ();
 	self->priv->toolbar = toolbar;
