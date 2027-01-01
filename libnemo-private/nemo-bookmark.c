@@ -183,30 +183,6 @@ construct_default_icon_from_metadata (NemoBookmark *bookmark)
     return get_default_folder_icon_name (bookmark);
 
 /* TODO: Remove emblem stuff from bookmarks */
-    // if (ret != NULL && md->emblems != NULL) {
-    //     guint i = 0;
-
-    //     GIcon *emb_icon;
-    //     GEmblem *emblem;
-
-    //     emb_icon = g_themed_icon_new (md->emblems[i]);
-    //     emblem = g_emblem_new (emb_icon);
-
-    //     ret = g_emblemed_icon_new (ret, emblem);
-
-    //     i++;
-
-    //     while (i < g_strv_length (md->emblems)) {
-    //         emb_icon = g_themed_icon_new (md->emblems[i]);
-    //         emblem = g_emblem_new (emb_icon);
-
-    //         g_emblemed_icon_add_emblem (G_EMBLEMED_ICON (ret), emblem);
-
-    //         i++;
-    //     }
-    // }
-
-    // return ret;
 }
 
 static void
