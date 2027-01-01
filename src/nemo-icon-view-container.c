@@ -989,56 +989,12 @@ nemo_icon_view_container_icon_set_position (NemoIconContainer *container,
                                             double             x,
                                             double             y)
 {
-    double pixels_per_unit;
-    int container_left, container_top, container_right, container_bottom;
-    int x1, x2, y1, y2;
-    int container_x, container_y, container_width, container_height;
-    EelDRect icon_bounds;
-    int item_width, item_height;
-    int height_above, width_left;
-    int min_x, max_x, min_y, max_y;
-
     if (icon->x == x && icon->y == y) {
         return;
     }
 
     if (icon == nemo_icon_container_get_icon_being_renamed (container)) {
         nemo_icon_container_end_renaming_mode (container, TRUE);
-    }
-
-    if (nemo_icon_container_get_is_fixed_size (container)) {
-        GtkAllocation alloc;
-
-        gtk_widget_get_allocation (GTK_WIDGET (container), &alloc);
-        container_x = alloc.x;
-        container_y = alloc.y;
-        container_width = alloc.width - container->details->left_margin - container->details->right_margin;
-        container_height = alloc.height - container->details->top_margin - container->details->bottom_margin;
-        pixels_per_unit = EEL_CANVAS (container)->pixels_per_unit;
-        /* Clip the position of the icon within our desktop bounds */
-        container_left = container_x / pixels_per_unit;
-        container_top =  container_y / pixels_per_unit;
-        container_right = container_left + container_width / pixels_per_unit;
-        container_bottom = container_top + container_height / pixels_per_unit;
-
-        nemo_icon_container_icon_get_bounding_box (container, icon, &x1, &y1, &x2, &y2,
-                       BOUNDS_USAGE_FOR_ENTIRE_ITEM);
-        item_width = x2 - x1;
-        item_height = y2 - y1;
-
-        icon_bounds = nemo_icon_canvas_item_get_icon_rectangle (icon->item);
-
-        /* determine icon rectangle relative to item rectangle */
-        height_above = icon_bounds.y0 - y1;
-        width_left = icon_bounds.x0 - x1;
-
-        min_x = container_left + GET_VIEW_CONSTANT (container, desktop_pad_horizontal) + width_left;
-        max_x = container_right - GET_VIEW_CONSTANT (container, desktop_pad_horizontal) - item_width + width_left;
-        x = CLAMP (x, min_x, max_x);
-
-        min_y = container_top + height_above + GET_VIEW_CONSTANT (container, desktop_pad_vertical);
-        max_y = container_bottom - GET_VIEW_CONSTANT (container, desktop_pad_vertical) - item_height + height_above;
-        y = CLAMP (y, min_y, max_y);
     }
 
     if (icon->x == ICON_UNPOSITIONED_VALUE) {
