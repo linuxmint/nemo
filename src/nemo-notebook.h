@@ -46,6 +46,9 @@ typedef struct _NemoNotebook		NemoNotebook;
 struct _NemoNotebook
 {
 	GtkNotebook parent;
+
+	/* Smooth scrolling over the tab bar not yet turned into a tab switch */
+	gdouble scroll_delta;
 };
 
 struct _NemoNotebookClass

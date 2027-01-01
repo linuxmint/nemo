@@ -230,12 +230,75 @@ notebook_tab_shortcut_cb(NemoNotebook *notebook, GtkDirectionType direction, gpo
 	return TRUE;
 }
 
+static gboolean
+notebook_scroll_event_cb (GtkWidget *widget, GdkEventScroll *event, gpointer user_data)
+{
+	NemoNotebook *notebook = NEMO_NOTEBOOK (widget);
+	GtkNotebook *gnotebook = GTK_NOTEBOOK (widget);
+	GtkWidget *page, *event_widget;
+	gdouble dx = 0.0, dy = 0.0, delta;
+
+	/* Unhandled scroll events bubble up here from the page content too.
+	 * Only react to those that come from the tab bar. */
+	page = gtk_notebook_get_nth_page (gnotebook,
+					  gtk_notebook_get_current_page (gnotebook));
+	event_widget = gtk_get_event_widget ((GdkEvent *) event);
+	if (page == NULL || event_widget == NULL ||
+	    event_widget == page || gtk_widget_is_ancestor (event_widget, page))
+		return GDK_EVENT_PROPAGATE;
+
+	switch (event->direction) {
+	case GDK_SCROLL_DOWN:
+	case GDK_SCROLL_RIGHT:
+		notebook->scroll_delta = 0.0;
+		gtk_notebook_next_page (gnotebook);
+		return GDK_EVENT_STOP;
+	case GDK_SCROLL_UP:
+	case GDK_SCROLL_LEFT:
+		notebook->scroll_delta = 0.0;
+		gtk_notebook_prev_page (gnotebook);
+		return GDK_EVENT_STOP;
+	case GDK_SCROLL_SMOOTH:
+		if (gdk_event_is_scroll_stop_event ((GdkEvent *) event)) {
+			notebook->scroll_delta = 0.0;
+			return GDK_EVENT_STOP;
+		}
+
+		gdk_event_get_scroll_deltas ((GdkEvent *) event, &dx, &dy);
+		delta = ABS (dy) >= ABS (dx) ? dy : dx;
+
+		/* Start over when the direction is reversed. */
+		if (delta * notebook->scroll_delta < 0.0)
+			notebook->scroll_delta = 0.0;
+
+		/* Touchpads send many small deltas; 1.0 is one wheel click. */
+		notebook->scroll_delta += delta;
+		while (notebook->scroll_delta >= 1.0) {
+			notebook->scroll_delta -= 1.0;
+			gtk_notebook_next_page (gnotebook);
+		}
+		while (notebook->scroll_delta <= -1.0) {
+			notebook->scroll_delta += 1.0;
+			gtk_notebook_prev_page (gnotebook);
+		}
+		return GDK_EVENT_STOP;
+	default:
+		return GDK_EVENT_PROPAGATE;
+	}
+}
+
 static void
 nemo_notebook_init (NemoNotebook *notebook)
 {
 	gtk_notebook_set_scrollable (GTK_NOTEBOOK (notebook), TRUE);
 	gtk_notebook_set_show_border (GTK_NOTEBOOK (notebook), FALSE);
 	gtk_notebook_set_show_tabs (GTK_NOTEBOOK (notebook), FALSE);
+
+	/* Switch tabs when scrolling the mouse wheel over the tab bar. */
+	gtk_widget_add_events (GTK_WIDGET (notebook),
+			       GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
+	g_signal_connect (notebook, "scroll-event",
+			  G_CALLBACK (notebook_scroll_event_cb), NULL);
 
 	/* Make it so that pressing ctrl+tab/ctrl+shift+tab switches the currently
 	 * focused tab.
@@ -365,6 +428,11 @@ build_tab_label (NemoNotebook *nb, NemoWindowSlot *slot)
 	gtk_button_set_focus_on_click (GTK_BUTTON (close_button), FALSE);
 
 	gtk_widget_set_name (close_button, "nemo-tab-close-button");
+
+	/* The button has its own event window, which must accept scroll events
+	 * for them to reach the notebook's scroll handler. */
+	gtk_widget_add_events (close_button,
+			       GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
 
 	image = gtk_image_new_from_icon_name ("xsi-window-close-symbolic", GTK_ICON_SIZE_MENU);
 	gtk_widget_set_tooltip_text (close_button, _("Close tab"));
