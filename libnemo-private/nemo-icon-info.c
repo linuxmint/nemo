@@ -27,6 +27,9 @@
 #include <gtk/gtk.h>
 #include <gio/gio.h>
 
+#define DEBUG_FLAG NEMO_DEBUG_ICON_VIEW
+#include "nemo-debug.h"
+
 static void schedule_reap_cache (void);
 
 static void
@@ -318,6 +321,28 @@ get_emblem_pixel_size (NemoEmblem *emblem,
     return MAX ((gint) (icon_size * scale * nemo_emblem_size_get_ratio (size)), 8);
 }
 
+static void
+debug_emblem_size (gint icon_size,
+                   gint scale,
+                   gint emblem_px)
+{
+    static gint last_icon_size = -1;
+    static gint last_scale = -1;
+    static gint last_emblem_px = -1;
+
+    if (icon_size == last_icon_size && scale == last_scale && emblem_px == last_emblem_px) {
+        return;
+    }
+
+    last_icon_size = icon_size;
+    last_scale = scale;
+    last_emblem_px = emblem_px;
+
+    DEBUG ("scale %d: icon %d (%d px), emblem %d (%d px), %d%% of the icon",
+           scale, icon_size, icon_size * scale, emblem_px / scale, emblem_px,
+           emblem_px * 100 / (icon_size * scale));
+}
+
 static NemoEmblemPosition
 auto_position_order[] = {
     NEMO_EMBLEM_POSITION_LOWER_RIGHT,
@@ -359,6 +384,9 @@ nemo_icon_info_lookup_emblemed (NemoEmblemedIcon *emblemed_icon,
     for (l = emblems; l != NULL; l = l->next) {
         NemoEmblem *emblem = NEMO_EMBLEM (l->data);
         gint epx = get_emblem_pixel_size (emblem, size, scale);
+
+        debug_emblem_size (size, scale, epx);
+
         if (epx > max_emblem_px) {
             max_emblem_px = epx;
         }
