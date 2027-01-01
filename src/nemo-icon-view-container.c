@@ -469,8 +469,6 @@ get_stored_icon_position (NemoIconContainer *container,
     position->x = point.x;
     position->y = point.y;
 
-    position->scale = 1.0;
-
     return position->x > ICON_UNPOSITIONED_VALUE;
 }
 
@@ -1016,7 +1014,6 @@ static void
 nemo_icon_view_container_move_icon (NemoIconContainer *container,
                    NemoIcon *icon,
                    int x, int y,
-                   double scale,
                    gboolean raise,
                    gboolean snap,
                    gboolean update_position)
@@ -1031,15 +1028,6 @@ nemo_icon_view_container_move_icon (NemoIconContainer *container,
 
     if (icon == nemo_icon_container_get_icon_being_renamed (container)) {
         nemo_icon_container_end_renaming_mode (container, TRUE);
-    }
-
-    if (scale != icon->scale) {
-        icon->scale = scale;
-        nemo_icon_container_update_icon (container, icon);
-        if (update_position) {
-            nemo_icon_container_redo_layout (container);
-            emit_signal = TRUE;
-        }
     }
 
     if (!details->auto_layout) {
@@ -1058,7 +1046,6 @@ nemo_icon_view_container_move_icon (NemoIconContainer *container,
     if (emit_signal) {
         position.x = icon->saved_ltr_x;
         position.y = icon->y;
-        position.scale = scale;
         position.monitor =  nemo_desktop_utils_get_monitor_for_widget (GTK_WIDGET (container));
         g_signal_emit_by_name (container, "icon_position_changed", icon->data, &position);
     }
@@ -1066,14 +1053,6 @@ nemo_icon_view_container_move_icon (NemoIconContainer *container,
     if (raise) {
         nemo_icon_container_icon_raise (container, icon);
     }
-
-    /* FIXME bugzilla.gnome.org 42474:
-     * Handling of the scroll region is inconsistent here. In
-     * the scale-changing case, redo_layout is called, which updates the
-     * scroll region appropriately. In other cases, it's up to the
-     * caller to make sure the scroll region is updated. This could
-     * lead to hard-to-track-down bugs.
-     */
 }
 
 static void
@@ -1082,8 +1061,7 @@ icon_get_size (NemoIconContainer *container,
            guint *size)
 {
     if (size != NULL) {
-        *size = MAX (nemo_get_icon_size_for_zoom_level (container->details->zoom_level)
-                   * icon->scale, NEMO_ICON_SIZE_SMALLEST);
+        *size = nemo_get_icon_size_for_zoom_level (container->details->zoom_level);
     }
 }
 
@@ -1373,13 +1351,11 @@ assign_icon_position (NemoIconContainer *container,
 
     /* Get the stored position. */
     have_stored_position = FALSE;
-    position.scale = 1.0;
 
     have_stored_position = get_stored_icon_position (container,
                                                      icon->data,
                                                      &position);
 
-    icon->scale = position.scale;
     if (!container->details->auto_layout) {
         if (have_stored_position) {
             nemo_icon_container_icon_set_position (container, icon, position.x, position.y);
@@ -1459,7 +1435,6 @@ nemo_icon_view_container_finish_adding_new_icons (NemoIconContainer *container)
 
             position.x = icon->x;
             position.y = icon->y;
-            position.scale = icon->scale;
             position.monitor = current_monitor;
             nemo_placement_grid_mark_icon (grid, icon);
             g_signal_emit_by_name (container, "icon_position_changed",

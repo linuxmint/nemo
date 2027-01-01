@@ -343,7 +343,6 @@ void              nemo_icon_container_icon_get_bounding_box (NemoIconContainer *
 void              nemo_icon_container_move_icon                     (NemoIconContainer *container,
                                                                      NemoIcon *icon,
                                                                      int x, int y,
-                                                                     double scale,
                                                                      gboolean raise,
                                                                      gboolean snap,
                                                                      gboolean update_position);

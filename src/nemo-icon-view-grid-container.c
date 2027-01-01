@@ -446,7 +446,6 @@ get_stored_icon_position (NemoIconContainer *container,
     nemo_file_get_position (file, &point);
     position->x = point.x;
     position->y = point.y;
-    position->scale = 1.0;
 
     return position->x > ICON_UNPOSITIONED_VALUE;
 }
@@ -612,7 +611,6 @@ lay_down_icons_desktop (NemoIconContainer *container, GList *icons)
 
                 position.x = icon->x;
                 position.y = icon->y;
-                position.scale = 1.0;
                 position.monitor = current_monitor;
                 store_new_icon_position (container, icon, position);
             }
@@ -757,7 +755,6 @@ static void
 nemo_icon_view_grid_container_move_icon (NemoIconContainer *container,
                    NemoIcon *icon,
                    int x, int y,
-                   double scale,
                    gboolean raise,
                    gboolean snap,
                    gboolean update_position)
@@ -791,7 +788,6 @@ nemo_icon_view_grid_container_move_icon (NemoIconContainer *container,
     if (emit_signal) {
         position.x = icon->saved_ltr_x;
         position.y = icon->y;
-        position.scale = scale;
         position.monitor = current_monitor;
         g_signal_emit_by_name (container, "icon_position_changed", icon->data, &position);
     }
@@ -880,7 +876,7 @@ nemo_icon_view_grid_container_update_icon (NemoIconContainer *container,
     if (old_width != 0 && old_width != new_width) {
         gint diff;
         diff = (new_width - old_width) / 2;
-        nemo_icon_container_move_icon (container, icon, (int)icon->x - diff, (int)icon->y, 1.0, FALSE, TRUE, TRUE);
+        nemo_icon_container_move_icon (container, icon, (int)icon->x - diff, (int)icon->y, FALSE, TRUE, TRUE);
         nemo_icon_canvas_item_invalidate_label_size (icon->item);
         gtk_widget_queue_draw (GTK_WIDGET(container));
     }
@@ -943,7 +939,6 @@ nemo_icon_view_grid_container_align_icons (NemoIconContainer *container)
 
         position.x = icon->x;
         position.y = icon->y;
-        position.scale = 1.0;
         position.monitor = current_monitor;
 
         store_new_icon_position (container, icon, position);
@@ -1007,13 +1002,11 @@ assign_icon_position (NemoIconContainer *container,
 
     /* Get the stored position. */
     have_stored_position = FALSE;
-    position.scale = 1.0;
 
     have_stored_position = get_stored_icon_position (container,
                                                      icon->data,
                                                      &position);
 
-    icon->scale = position.scale;
     if (!container->details->auto_layout) {
         if (have_stored_position) {
             nemo_icon_container_icon_set_position (container, icon, position.x, position.y);
@@ -1102,7 +1095,6 @@ nemo_icon_view_grid_container_finish_adding_new_icons (NemoIconContainer *contai
 
             position.x = icon->x;
             position.y = icon->y;
-            position.scale = icon->scale;
             position.monitor = current_monitor;
             nemo_centered_placement_grid_mark_icon (grid, icon);
             store_new_icon_position (container, icon, position);

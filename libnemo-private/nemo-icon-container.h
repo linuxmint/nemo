@@ -48,7 +48,6 @@
 typedef struct {
 	int x;
 	int y;
-	double scale;
     int monitor;
 } NemoIconPosition;
 
@@ -199,7 +198,7 @@ typedef struct {
     void         (*lay_down_icons) (NemoIconContainer *container, GList *icons, double start_y);
     void         (*icon_set_position) (NemoIconContainer *container, NemoIcon *icon, double x, double y);
     void         (*move_icon) (NemoIconContainer *container, NemoIcon *icon, int x, int y,
-                               double scale, gboolean raise, gboolean snap, gboolean update_position);
+                               gboolean raise, gboolean snap, gboolean update_position);
     void         (*align_icons) (NemoIconContainer *container);
     void         (*finish_adding_new_icons) (NemoIconContainer *container);
     void         (*reload_icon_positions) (NemoIconContainer *container);

@@ -4215,7 +4215,6 @@ static void
 real_move_icon (NemoIconContainer *container,
                 NemoIcon *icon,
                 int x, int y,
-                double scale,
                 gboolean raise,
                 gboolean snap,
                 gboolean update_position)
@@ -5531,7 +5530,6 @@ nemo_icon_container_add (NemoIconContainer *container,
 	 * is occupied, another position near the last one will
 	 */
 	icon->has_lazy_position = is_old_or_unknown_icon_data (container, data);
-	icon->scale = 1.0;
  	icon->item = NEMO_ICON_CANVAS_ITEM
 		(eel_canvas_item_new (EEL_CANVAS_GROUP (EEL_CANVAS (container)->root),
 				      nemo_icon_canvas_item_get_type (),
@@ -6390,7 +6388,6 @@ nemo_icon_container_freeze_icon_positions (NemoIconContainer *container)
 
 		position.x = icon->saved_ltr_x;
 		position.y = icon->y;
-		position.scale = icon->scale;
         position.monitor = nemo_desktop_utils_get_monitor_for_widget (GTK_WIDGET (container));
 		g_signal_emit (container, signals[ICON_POSITION_CHANGED], 0,
 				 icon->data, &position);
@@ -7732,7 +7729,6 @@ void
 nemo_icon_container_move_icon (NemoIconContainer *container,
                    NemoIcon *icon,
                    int x, int y,
-                   double scale,
                    gboolean raise,
                    gboolean snap,
                    gboolean update_position)
@@ -7740,7 +7736,6 @@ nemo_icon_container_move_icon (NemoIconContainer *container,
     NEMO_ICON_CONTAINER_GET_CLASS (container)->move_icon (container,
                                                           icon,
                                                           x, y,
-                                                          scale,
                                                           raise,
                                                           snap,
                                                           update_position);
