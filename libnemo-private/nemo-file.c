@@ -478,6 +478,7 @@ nemo_file_clear_info (NemoFile *file)
 	file->details->is_launcher = FALSE;
 	file->details->is_foreign_link = FALSE;
 	file->details->is_trusted_link = FALSE;
+    file->details->is_url_link = FALSE;
 	file->details->is_symlink = FALSE;
 	file->details->is_hidden = FALSE;
 	file->details->is_mountpoint = FALSE;
@@ -3167,7 +3168,8 @@ prepend_automatic_keywords (NemoFile *file,
 		names = g_list_prepend
 			(names, g_strdup (NEMO_FILE_EMBLEM_NAME_CANT_READ));
 	}
-	if (nemo_file_is_symbolic_link (file) && !nemo_file_is_in_favorites (file)) {
+	if (file->details->is_url_link ||
+            (nemo_file_is_symbolic_link (file) && !nemo_file_is_in_favorites (file))) {
 		names = g_list_prepend
 			(names, g_strdup (NEMO_FILE_EMBLEM_NAME_SYMBOLIC_LINK));
 	}

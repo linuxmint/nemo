@@ -48,6 +48,7 @@ void             nemo_link_get_link_info_given_file_contents (const char        
 								  char             **name,
 								  GIcon            **icon,
 								  gboolean          *is_launcher,
-								  gboolean          *is_foreign);
+								  gboolean          *is_foreign,
+                                                                  gboolean          *is_url_link);
 
 #endif /* NEMO_LINK_H */
