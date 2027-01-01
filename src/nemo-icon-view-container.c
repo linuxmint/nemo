@@ -26,7 +26,6 @@
 #include "nemo-icon-view-container.h"
 
 #include <string.h>
-#include <errno.h>
 #include <math.h>
 
 #include <glib/gi18n.h>
