@@ -30,7 +30,6 @@
 
 #include "nemo-desktop-application.h"
 
-#include "nemo-desktop-icon-view.h"
 #include "nemo-desktop-icon-grid-view.h"
 #include "nemo-icon-view.h"
 #include "nemo-list-view.h"
@@ -353,7 +352,6 @@ nemo_desktop_application_continue_startup (NemoApplication *app)
     NEMO_DESKTOP_APPLICATION (app)->priv->fdb_manager = nemo_freedesktop_dbus_new ();
 
 	/* register views */
-	nemo_desktop_icon_view_register ();
     nemo_desktop_icon_grid_view_register ();
     nemo_icon_view_register ();
 }

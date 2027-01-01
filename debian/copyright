@@ -142,8 +142,6 @@ Files: data/dbus-interfaces.xml
        src/nemo-autorun-software.c
        src/nemo-desktop-icon-grid-view.c
        src/nemo-desktop-icon-grid-view.h
-       src/nemo-desktop-icon-view.c
-       src/nemo-desktop-icon-view.h
        src/nemo-empty-view.c
        src/nemo-empty-view.h
        src/nemo-error-reporting.c

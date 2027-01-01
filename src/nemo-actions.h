@@ -130,8 +130,6 @@
 #define NEMO_ACTION_CLEAN_UP "Clean Up"
 #define NEMO_ACTION_KEEP_ALIGNED "Keep Aligned"
 #define NEMO_ACTION_ARRANGE_ITEMS "Arrange Items"
-#define NEMO_ACTION_STRETCH "Stretch"
-#define NEMO_ACTION_UNSTRETCH "Unstretch"
 #define NEMO_ACTION_SORT_TRASH_TIME "Sort by Trash Time"
 #define NEMO_ACTION_OPEN_AS_ROOT "OpenAsRoot"
 #define NEMO_ACTION_TOGGLE_LOCATION "Toggle Location Button"

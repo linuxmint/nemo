@@ -11,7 +11,6 @@
 
     <file>nemo-blank-desktop-window-ui.xml</file>
     <file>nemo-desktop-icon-grid-view-ui.xml</file>
-    <file>nemo-desktop-icon-view-ui.xml</file>
     <file>nemo-directory-view-ui.xml</file>
     <file>nemo-icon-view-ui.xml</file>
     <file>nemo-places-sidebar-ui.xml</file>

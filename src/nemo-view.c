@@ -32,7 +32,6 @@
 #include "nemo-view.h"
 
 #include "nemo-actions.h"
-#include "nemo-desktop-icon-view.h"
 #include "nemo-error-reporting.h"
 #include "nemo-list-view.h"
 #include "nemo-mime-actions.h"
