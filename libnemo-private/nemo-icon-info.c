@@ -27,7 +27,7 @@
 #include <gtk/gtk.h>
 #include <gio/gio.h>
 
-#define DEBUG_FLAG NEMO_DEBUG_ICON_VIEW
+#define DEBUG_FLAG NEMO_DEBUG_EMBLEMS
 #include "nemo-debug.h"
 
 static void schedule_reap_cache (void);

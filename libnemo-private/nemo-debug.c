@@ -56,6 +56,7 @@ static GDebugKey keys[] = {
   { "Search", NEMO_DEBUG_SEARCH },
   { "Preferences", NEMO_DEBUG_PREFERENCES },
   { "PreviewPane", NEMO_DEBUG_PREVIEW_PANE },
+  { "Emblems", NEMO_DEBUG_EMBLEMS },
   { 0, }
 };
 
