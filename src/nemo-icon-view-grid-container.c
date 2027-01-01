@@ -103,7 +103,12 @@ nemo_icon_view_grid_container_get_icon_images (NemoIconContainer *container,
 
 	/* apply emblems */
 	if (emblem_icons != NULL) {
-        GdkPixbuf *pixbuf = nemo_icon_info_get_pixbuf (icon_info);
+        GdkPixbuf *pixbuf;
+
+        /* Emblems go on the icon at its final size, so that they aren't scaled with it */
+        pixbuf = nemo_icon_info_get_desktop_pixbuf_at_size (icon_info,
+                                                            size * scale,
+                                                            GET_VIEW_CONSTANT (container, max_text_width_standard));
         emblemed_icon = nemo_emblemed_icon_new (G_ICON (pixbuf), NULL);
 
         for (l = emblem_icons; l != NULL; l = l->next) {
