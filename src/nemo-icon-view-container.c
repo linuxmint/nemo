@@ -129,7 +129,7 @@ nemo_icon_view_container_get_icon_images (NemoIconContainer *container,
         emblemed_icon = nemo_emblemed_icon_new (G_ICON (pixbuf), NULL);
 
         for (l = emblem_icons; l != NULL; l = l->next) {
-            emblem = nemo_emblem_new (l->data, NEMO_EMBLEM_SIZE_DEFAULT, NEMO_EMBLEM_POSITION_DEFAULT);
+            emblem = nemo_emblem_new (l->data, NEMO_EMBLEM_POSITION_DEFAULT);
             nemo_emblemed_icon_add_emblem (NEMO_EMBLEMED_ICON (emblemed_icon), emblem);
             g_object_unref (emblem);
         }

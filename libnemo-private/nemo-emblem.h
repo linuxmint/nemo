@@ -21,14 +21,6 @@
 G_BEGIN_DECLS
 
 typedef enum {
-    NEMO_EMBLEM_SIZE_DEFAULT,      /* nemo_icon_get_emblem_size_for_icon_size () */
-    NEMO_EMBLEM_SIZE_EXTRA_SMALL,  /* ~20% of icon size */
-    NEMO_EMBLEM_SIZE_SMALL,        /* ~33% of icon size */
-    NEMO_EMBLEM_SIZE_MEDIUM,       /* ~45% of icon size */
-    NEMO_EMBLEM_SIZE_LARGE         /* ~60% of icon size */
-} NemoEmblemSize;
-
-typedef enum {
     NEMO_EMBLEM_POSITION_DEFAULT,     /* auto-assign: cycles LR -> UR -> LL -> UL */
     NEMO_EMBLEM_POSITION_UPPER_LEFT,
     NEMO_EMBLEM_POSITION_UPPER_RIGHT,
@@ -40,11 +32,9 @@ typedef enum {
 
 G_DECLARE_FINAL_TYPE (NemoEmblem, nemo_emblem, NEMO, EMBLEM, GObject)
 
-NemoEmblem *       nemo_emblem_new          (GIcon              *icon,
-                                              NemoEmblemSize      size,
+NemoEmblem *        nemo_emblem_new          (GIcon              *icon,
                                               NemoEmblemPosition  position);
 GIcon *             nemo_emblem_get_icon     (NemoEmblem         *emblem);
-NemoEmblemSize      nemo_emblem_get_size     (NemoEmblem         *emblem);
 NemoEmblemPosition  nemo_emblem_get_position (NemoEmblem         *emblem);
 
 G_END_DECLS

@@ -290,37 +290,6 @@ icon_key_free (IconKey *key)
 	g_free (key);
 }
 
-static gdouble
-nemo_emblem_size_get_ratio (NemoEmblemSize size)
-{
-    switch (size) {
-    case NEMO_EMBLEM_SIZE_EXTRA_SMALL:
-        return 0.20;
-    case NEMO_EMBLEM_SIZE_SMALL:
-        return 0.33;
-    case NEMO_EMBLEM_SIZE_MEDIUM:
-        return 0.45;
-    case NEMO_EMBLEM_SIZE_LARGE:
-        return 0.60;
-    default:
-        return 0.33;
-    }
-}
-
-static gint
-get_emblem_pixel_size (NemoEmblem *emblem,
-                       gint        icon_size,
-                       gint        scale)
-{
-    NemoEmblemSize size = nemo_emblem_get_size (emblem);
-
-    if (size == NEMO_EMBLEM_SIZE_DEFAULT) {
-        return nemo_icon_get_emblem_size_for_icon_size (icon_size) * scale;
-    }
-
-    return MAX ((gint) (icon_size * scale * nemo_emblem_size_get_ratio (size)), 8);
-}
-
 static void
 debug_emblem_size (gint icon_size,
                    gint scale,
@@ -363,7 +332,7 @@ nemo_icon_info_lookup_emblemed (NemoEmblemedIcon *emblemed_icon,
     gint base_w, base_h, canvas_w, canvas_h, pad_x, pad_y;
     gboolean corners_taken[5] = { FALSE };
     gint auto_idx = 0;
-    gint max_emblem_px = 0;
+    gint emblem_px;
 
     base_icon = nemo_emblemed_icon_get_icon (emblemed_icon);
 
@@ -381,20 +350,15 @@ nemo_icon_info_lookup_emblemed (NemoEmblemedIcon *emblemed_icon,
     /* GTK gave the first corner to the emblem added last */
     emblems = g_list_reverse (g_list_copy (nemo_emblemed_icon_get_emblems (emblemed_icon)));
 
+    emblem_px = nemo_icon_get_emblem_size_for_icon_size (size) * scale;
+    debug_emblem_size (size, scale, emblem_px);
+
     for (l = emblems; l != NULL; l = l->next) {
-        NemoEmblem *emblem = NEMO_EMBLEM (l->data);
-        gint epx = get_emblem_pixel_size (emblem, size, scale);
-
-        debug_emblem_size (size, scale, epx);
-
-        if (epx > max_emblem_px) {
-            max_emblem_px = epx;
-        }
-        corners_taken[nemo_emblem_get_position (emblem)] = TRUE;
+        corners_taken[nemo_emblem_get_position (l->data)] = TRUE;
     }
 
-    pad_x = max_emblem_px > base_w ? (max_emblem_px - base_w + 1) / 2 : 0;
-    pad_y = max_emblem_px > base_h ? (max_emblem_px - base_h + 1) / 2 : 0;
+    pad_x = emblem_px > base_w ? (emblem_px - base_w + 1) / 2 : 0;
+    pad_y = emblem_px > base_h ? (emblem_px - base_h + 1) / 2 : 0;
 
     canvas_w = base_w + pad_x * 2;
     canvas_h = base_h + pad_y * 2;
@@ -413,7 +377,7 @@ nemo_icon_info_lookup_emblemed (NemoEmblemedIcon *emblemed_icon,
         NemoEmblem *emblem = NEMO_EMBLEM (l->data);
         GIcon *emblem_icon;
         NemoEmblemPosition pos;
-        gint emblem_px, dest_x, dest_y;
+        gint dest_x, dest_y;
         GtkIconTheme *icon_theme;
         GtkIconInfo *emblem_gtkicon;
         GdkPixbuf *emblem_pixbuf;
@@ -435,7 +399,6 @@ nemo_icon_info_lookup_emblemed (NemoEmblemedIcon *emblemed_icon,
             }
         }
 
-        emblem_px = get_emblem_pixel_size (emblem, size, scale);
         if (emblem_px == 0) {
             continue;
         }

@@ -20,14 +20,10 @@ struct _NemoEmblem {
     GObject parent_instance;
 
     GIcon *icon;
-    NemoEmblemSize size;
     NemoEmblemPosition position;
 };
 
-static void nemo_emblem_icon_iface_init (GIconIface *iface);
-
-G_DEFINE_TYPE_WITH_CODE (NemoEmblem, nemo_emblem, G_TYPE_OBJECT,
-                         G_IMPLEMENT_INTERFACE (G_TYPE_ICON, nemo_emblem_icon_iface_init))
+G_DEFINE_TYPE (NemoEmblem, nemo_emblem, G_TYPE_OBJECT)
 
 static void
 nemo_emblem_finalize (GObject *object)
@@ -37,48 +33,6 @@ nemo_emblem_finalize (GObject *object)
     g_clear_object (&emblem->icon);
 
     G_OBJECT_CLASS (nemo_emblem_parent_class)->finalize (object);
-}
-
-static guint
-nemo_emblem_hash (GIcon *icon)
-{
-    NemoEmblem *emblem = NEMO_EMBLEM (icon);
-
-    return g_icon_hash (emblem->icon) ^ (emblem->size << 8) ^ (emblem->position << 16);
-}
-
-static gboolean
-nemo_emblem_equal (GIcon *icon1, GIcon *icon2)
-{
-    NemoEmblem *a = NEMO_EMBLEM (icon1);
-    NemoEmblem *b = NEMO_EMBLEM (icon2);
-
-    return g_icon_equal (a->icon, b->icon) &&
-           a->size == b->size &&
-           a->position == b->position;
-}
-
-static GVariant *
-nemo_emblem_serialize (GIcon *icon)
-{
-    NemoEmblem *emblem = NEMO_EMBLEM (icon);
-    GVariant *inner;
-
-    inner = g_icon_serialize (emblem->icon);
-    if (inner == NULL) {
-        return NULL;
-    }
-
-    GVariant *result = g_variant_new ("(vii)", inner, (gint32) emblem->size, (gint32) emblem->position);
-    return result;
-}
-
-static void
-nemo_emblem_icon_iface_init (GIconIface *iface)
-{
-    iface->hash = nemo_emblem_hash;
-    iface->equal = nemo_emblem_equal;
-    iface->serialize = nemo_emblem_serialize;
 }
 
 static void
@@ -96,7 +50,6 @@ nemo_emblem_init (NemoEmblem *emblem)
 
 NemoEmblem *
 nemo_emblem_new (GIcon              *icon,
-                 NemoEmblemSize      size,
                  NemoEmblemPosition  position)
 {
     NemoEmblem *emblem;
@@ -105,7 +58,6 @@ nemo_emblem_new (GIcon              *icon,
 
     emblem = g_object_new (NEMO_TYPE_EMBLEM, NULL);
     emblem->icon = g_object_ref (icon);
-    emblem->size = size;
     emblem->position = position;
 
     return emblem;
@@ -117,14 +69,6 @@ nemo_emblem_get_icon (NemoEmblem *emblem)
     g_return_val_if_fail (NEMO_IS_EMBLEM (emblem), NULL);
 
     return emblem->icon;
-}
-
-NemoEmblemSize
-nemo_emblem_get_size (NemoEmblem *emblem)
-{
-    g_return_val_if_fail (NEMO_IS_EMBLEM (emblem), NEMO_EMBLEM_SIZE_DEFAULT);
-
-    return emblem->size;
 }
 
 NemoEmblemPosition

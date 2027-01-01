@@ -49,7 +49,7 @@ nemo_emblemed_icon_hash (GIcon *icon)
     hash = g_icon_hash (self->icon);
 
     for (l = self->emblems; l != NULL; l = l->next) {
-        hash ^= g_icon_hash (G_ICON (l->data));
+        hash ^= g_icon_hash (nemo_emblem_get_icon (l->data)) ^ (nemo_emblem_get_position (l->data) << 16);
     }
 
     return hash;
@@ -71,7 +71,8 @@ nemo_emblemed_icon_equal (GIcon *icon1, GIcon *icon2)
     }
 
     for (la = a->emblems, lb = b->emblems; la != NULL; la = la->next, lb = lb->next) {
-        if (!g_icon_equal (G_ICON (la->data), G_ICON (lb->data))) {
+        if (!g_icon_equal (nemo_emblem_get_icon (la->data), nemo_emblem_get_icon (lb->data)) ||
+            nemo_emblem_get_position (la->data) != nemo_emblem_get_position (lb->data)) {
             return FALSE;
         }
     }
@@ -79,37 +80,11 @@ nemo_emblemed_icon_equal (GIcon *icon1, GIcon *icon2)
     return TRUE;
 }
 
-static GVariant *
-nemo_emblemed_icon_serialize (GIcon *icon)
-{
-    NemoEmblemedIcon *self = NEMO_EMBLEMED_ICON (icon);
-    GVariantBuilder builder;
-    GVariant *inner;
-    GList *l;
-
-    inner = g_icon_serialize (self->icon);
-    if (inner == NULL) {
-        return NULL;
-    }
-
-    g_variant_builder_init (&builder, G_VARIANT_TYPE ("av"));
-
-    for (l = self->emblems; l != NULL; l = l->next) {
-        GVariant *emblem_v = g_icon_serialize (G_ICON (l->data));
-        if (emblem_v != NULL) {
-            g_variant_builder_add (&builder, "v", emblem_v);
-        }
-    }
-
-    return g_variant_new ("(vav)", inner, &builder);
-}
-
 static void
 nemo_emblemed_icon_icon_iface_init (GIconIface *iface)
 {
     iface->hash = nemo_emblemed_icon_hash;
     iface->equal = nemo_emblemed_icon_equal;
-    iface->serialize = nemo_emblemed_icon_serialize;
 }
 
 static void
