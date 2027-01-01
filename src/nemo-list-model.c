@@ -367,16 +367,21 @@ nemo_list_model_get_value (GtkTreeModel *tree_model, GtkTreeIter *iter, int colu
                 initial_pixbuf = nemo_icon_info_get_pixbuf_at_size (icon_info, icon_size * icon_scale);
                 gicon = G_ICON (initial_pixbuf);
 
-                /* pick only the first emblem for the list view */
-                l = emblem_icons;
-                if (l != NULL) {
-                    emblem = nemo_emblem_new (l->data, NEMO_EMBLEM_SIZE_DEFAULT, NEMO_EMBLEM_POSITION_LOWER_RIGHT);
-                    GIcon *emblemed_icon = nemo_emblemed_icon_new (gicon, emblem);
+                gboolean all_emblems = icon_size >= NEMO_LIST_ICON_SIZE_STANDARD;
+                GIcon *emblemed_icon = nemo_emblemed_icon_new (gicon, NULL);
 
-                    g_object_unref (gicon);
+                for (l = emblem_icons; l != NULL; l = l->next) {
+                    emblem = nemo_emblem_new (l->data, NEMO_EMBLEM_SIZE_DEFAULT, NEMO_EMBLEM_POSITION_DEFAULT);
+                    nemo_emblemed_icon_add_emblem (NEMO_EMBLEMED_ICON (emblemed_icon), emblem);
                     g_object_unref (emblem);
-                    gicon = emblemed_icon;
+
+                    if (!all_emblems) {
+                        break;
+                    }
                 }
+
+                g_object_unref (gicon);
+                gicon = emblemed_icon;
 
                 nemo_icon_info_clear (&icon_info);
                 icon_info = nemo_icon_info_lookup (gicon, icon_size, icon_scale);
