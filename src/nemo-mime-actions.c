@@ -816,7 +816,8 @@ get_activation_action (NemoFile *file, gboolean is_desktop)
 	}
 
 	if (action == ACTIVATION_ACTION_DO_NOTHING) {
-		if (nemo_mime_file_opens_in_view (file) && !is_desktop) {
+		if ((nemo_mime_file_opens_in_view (file) ||
+		     nemo_file_get_file_type (file) == G_FILE_TYPE_MOUNTABLE) && !is_desktop) {
 			action = ACTIVATION_ACTION_OPEN_IN_VIEW;
 		} else {
 			action = ACTIVATION_ACTION_OPEN_IN_APPLICATION;
