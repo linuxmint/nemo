@@ -1274,9 +1274,9 @@ rubberband_timeout_callback (gpointer data)
 		adj_changed = TRUE;
 	}
 
-	if (band_info->follows_touch) {
-		x = band_info->touch_x;
-		y = band_info->touch_y;
+	if (band_info->follows_events) {
+		x = band_info->event_x;
+		y = band_info->event_y;
 	} else {
 		gdk_window_get_device_position (gtk_widget_get_window (widget),
 						gdk_device_manager_get_client_pointer (
@@ -1375,16 +1375,33 @@ event_is_from_touchscreen (GdkEvent *event)
     return source != NULL && gdk_device_get_source (source) == GDK_SOURCE_TOUCHSCREEN;
 }
 
+/* On X11 the client pointer follows fingers and pens. On Wayland they have
+ * pointers of their own, and the client pointer stays where the mouse left it. */
+static gboolean
+event_moves_client_pointer (GtkWidget *widget,
+                            GdkEvent  *event)
+{
+    GdkDeviceManager *manager;
+
+    if (!eel_check_is_wayland ()) {
+        return TRUE;
+    }
+
+    manager = gdk_display_get_device_manager (gtk_widget_get_display (widget));
+
+    return gdk_event_get_device (event) == gdk_device_manager_get_client_pointer (manager);
+}
+
 /* @x and @y are in bin window coordinates, like those of the events. */
 static void
-set_rubberband_touch_position (NemoIconContainer *container,
+set_rubberband_event_position (NemoIconContainer *container,
                                double             x,
                                double             y)
 {
     NemoIconRubberbandInfo *band_info = &container->details->rubberband_info;
 
-    band_info->touch_x = x - gtk_adjustment_get_value (gtk_scrollable_get_hadjustment (GTK_SCROLLABLE (container)));
-    band_info->touch_y = y - gtk_adjustment_get_value (gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (container)));
+    band_info->event_x = x - gtk_adjustment_get_value (gtk_scrollable_get_hadjustment (GTK_SCROLLABLE (container)));
+    band_info->event_y = y - gtk_adjustment_get_value (gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (container)));
 }
 
 static void
@@ -1446,11 +1463,9 @@ start_rubberbanding (NemoIconContainer *container,
 	band_info->prev_x = event->x - gtk_adjustment_get_value (gtk_scrollable_get_hadjustment (GTK_SCROLLABLE (container)));
 	band_info->prev_y = event->y - gtk_adjustment_get_value (gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (container)));
 
-	/* On X11 the pointer follows the finger. On Wayland it stays where the
-	 * mouse left it, so the position has to come from the events. */
-	band_info->follows_touch = eel_check_is_wayland () &&
-	                           event_is_from_touchscreen ((GdkEvent *) event);
-	set_rubberband_touch_position (container, event->x, event->y);
+	band_info->follows_events = !event_moves_client_pointer (GTK_WIDGET (container),
+	                                                         (GdkEvent *) event);
+	set_rubberband_event_position (container, event->x, event->y);
 
 	band_info->active = TRUE;
 
@@ -3687,9 +3702,9 @@ motion_notify_event (GtkWidget *widget,
 	}
 
 	if (details->rubberband_info.active &&
-	    details->rubberband_info.follows_touch &&
-	    event_is_from_touchscreen ((GdkEvent *) event)) {
-		set_rubberband_touch_position (container, event->x, event->y);
+	    details->rubberband_info.follows_events &&
+	    !event_moves_client_pointer (widget, (GdkEvent *) event)) {
+		set_rubberband_event_position (container, event->x, event->y);
 	}
 
 	if (details->drag_button != 0) {

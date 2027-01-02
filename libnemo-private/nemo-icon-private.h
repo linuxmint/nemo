@@ -49,10 +49,10 @@ typedef struct {
     /* A touchscreen press that hasn't moved far enough to start a rubberband yet. */
     GdkEvent *pending_press;
 
-	/* The finger that drags the rubberband, in widget coordinates. Only used
-	 * if the pointer doesn't follow it. */
-	gboolean follows_touch;
-	int touch_x, touch_y;
+	/* The finger or pen that drags the rubberband, in widget coordinates. Only
+	 * used if the client pointer doesn't follow it. */
+	gboolean follows_events;
+	int event_x, event_y;
 } NemoIconRubberbandInfo;
 
 typedef enum {
