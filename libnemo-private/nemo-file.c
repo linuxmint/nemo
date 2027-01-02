@@ -1041,7 +1041,8 @@ nemo_file_can_mount (NemoFile *file)
 {
 	g_return_val_if_fail (NEMO_IS_FILE (file), FALSE);
 
-	return file->details->can_mount;
+	/* favorites:///name can't be mounted itself, its target is when it's opened. */
+	return file->details->can_mount && !nemo_file_is_in_favorites (file);
 }
 
 gboolean
