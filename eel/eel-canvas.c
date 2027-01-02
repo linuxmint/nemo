@@ -3037,6 +3037,7 @@ static gint
 eel_canvas_button (GtkWidget *widget, GdkEventButton *event)
 {
 	EelCanvas *canvas;
+	guint state;
 	int mask;
 	int retval;
 
@@ -3083,12 +3084,16 @@ eel_canvas_button (GtkWidget *widget, GdkEventButton *event)
 	case GDK_2BUTTON_PRESS:
 	case GDK_3BUTTON_PRESS:
 		/* Pick the current item as if the button were not pressed, and
-		 * then process the event.
+		 * then process the event.  The state of a press doesn't include
+		 * its own button, so it has to be cleared, not toggled.  A mouse
+		 * has already moved onto the item before the press and doesn't
+		 * depend on this pick, but a finger does.
 		 */
-		event->state ^= mask;
+		state = event->state;
+		event->state &= ~mask;
 		canvas->state = event->state;
 		pick_current_item (canvas, (GdkEvent *) event);
-		event->state ^= mask;
+		event->state = state;
 		canvas->state = event->state;
 		retval = emit_event (canvas, (GdkEvent *) event);
 		break;
