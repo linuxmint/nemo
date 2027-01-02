@@ -856,8 +856,10 @@ got_file_info_for_view_selection_callback (NemoFile *file,
 	}
 
     /* favorites:///name is a link to a real location. Activating it from favorites:///
-     * goes to the real location, so do the same when it's opened directly. */
-    if (nemo_file_is_in_favorites (file) &&
+     * goes to the real location, so do the same when it's opened directly. Mountables
+     * (like the shares listed in smb://server/) are links as well. */
+    if ((nemo_file_is_in_favorites (file) ||
+         nemo_file_get_file_type (file) == G_FILE_TYPE_MOUNTABLE) &&
         nemo_file_has_activation_uri (file) &&
         nemo_file_get_file_type (file) != G_FILE_TYPE_REGULAR) {
         location = nemo_file_get_activation_location (file);
