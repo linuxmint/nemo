@@ -4947,10 +4947,22 @@ nemo_file_set_is_favorite (NemoFile *file,
 {
     g_return_if_fail (NEMO_IS_FILE (file));
     NemoFile *real_file;
+    XAppFavoriteInfo *info = NULL;
     gchar *uri;
 
-    if (nemo_file_is_in_favorites (file) && !nemo_file_is_broken_symbolic_link (file)) {
-        uri = nemo_file_get_symbolic_link_target_uri (file);
+    if (nemo_file_is_in_favorites (file)) {
+        g_autofree gchar *name = nemo_file_get_name (file);
+
+        info = xapp_favorites_find_by_display_name (xapp_favorites_get_default (), name);
+
+        /* xapp may have renamed it since it was loaded. */
+        if (info == NULL && file->details->activation_uri != NULL) {
+            info = xapp_favorites_find_by_uri (xapp_favorites_get_default (), file->details->activation_uri);
+        }
+    }
+
+    if (info != NULL) {
+        uri = g_strdup (info->uri);
         real_file = nemo_file_get_existing_by_uri (uri);
     } else {
         uri = nemo_file_get_uri (file);
