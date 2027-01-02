@@ -4834,7 +4834,7 @@ copy_move_file (CopyMoveJob *copy_job,
 					secondary,
 					details,
 					(source_info->num_files - transfer_info->num_files) > 1,
-					GTK_STOCK_CANCEL, SKIP_ALL, SKIP,
+					GTK_STOCK_CANCEL, SKIP_ALL, SKIP, RETRY,
 					NULL);
 
 		g_error_free (error);
@@ -4845,6 +4845,12 @@ copy_move_file (CopyMoveJob *copy_job,
 			job->skip_all_error = TRUE;
 		} else if (response == 2) { /* skip */
 			/* do nothing */
+		} else if (response == 3) { /* retry */
+			/* The failed attempt may have reported partial progress. The
+			 * next attempt starts from the beginning of this file. Keep
+			 * normal conflict handling for any destination left behind. */
+			transfer_info->num_bytes -= pdata.last_size;
+			goto retry;
 		} else {
 			g_assert_not_reached ();
 		}
